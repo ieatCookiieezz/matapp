@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------
+# Geheimnisse – NIE ins Repository
+# ---------------------------------------------------------------
+appsettings.*.local.json
+appsettings.Production.json
+secrets.json
+*.env
+.env*
+*.pfx
+*.p12
+*.key
+*.jks
+*.keystore
+local.properties
+
+# ---------------------------------------------------------------
+# .NET / Visual Studio / Rider
+# ---------------------------------------------------------------
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+publish/
+
+# ---------------------------------------------------------------
+# Android / Gradle
+# ---------------------------------------------------------------
+.gradle/
+build/
+captures/
+*.apk
+*.aab
+.externalNativeBuild/
+.cxx/
+
+# ---------------------------------------------------------------
+# Laufzeitdaten und System
+# ---------------------------------------------------------------
+fotos/
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
