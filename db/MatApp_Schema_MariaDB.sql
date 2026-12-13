@@ -6,6 +6,8 @@
 --         oder: mariadb -u root -p < MatApp_Schema_MariaDB.sql
 -- Autor : FIAE-Gruppe 4, Klasse 12BE15
 -- Datum : 09.12.2026 (Stand: Profil + PIN am Wandtablet)
+--         14.12.2026: PIN-Sperre in zwei Stufen, erfasst_von,
+--                     Vier-Augen-Prüfung bei der Freigabe (A2 Kap. 4.2)
 -- Hinweis: Alle Personen und Projekte sind frei erfunden.
 -- =====================================================================
 
@@ -32,9 +34,15 @@ CREATE TABLE benutzer (
     letzte_anmeldung DATETIME  NULL,
     -- PIN für die Anmeldung am Wandtablet (Profil antippen + PIN).
     -- Gespeichert wird nur der Hash (z. B. PBKDF2/BCrypt), nie die PIN selbst.
+    -- Sperre in zwei Stufen (A2 Kap. 4.2, A32), damit niemand Kollegen
+    -- absichtlich dauerhaft aussperren kann:
+    --   5 Fehlversuche  -> pin_gesperrt_bis = jetzt + 5 Minuten
+    --   10 Fehlversuche -> pin_gesperrt = TRUE, Büro oder Admin entsperrt
+    -- Erfolgreiche Anmeldung setzt pin_fehlversuche auf 0.
     pin_hash         VARCHAR(255) NULL,
     pin_fehlversuche TINYINT UNSIGNED NOT NULL DEFAULT 0,
-    pin_gesperrt     BOOLEAN      NOT NULL DEFAULT FALSE  -- true nach 5 Fehlversuchen, Büro entsperrt
+    pin_gesperrt_bis DATETIME     NULL,
+    pin_gesperrt     BOOLEAN      NOT NULL DEFAULT FALSE
 ) ENGINE=InnoDB;
 
 CREATE TABLE benutzer_rolle (
@@ -106,7 +114,8 @@ CREATE TABLE anforderung (
     id              UUID         PRIMARY KEY,
     anforderung_nr  INT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE, -- lesbare Nummer für alle
     projekt_id      INT UNSIGNED NULL,               -- Monteur wählt vor, Büro bestätigt
-    angefordert_von INT UNSIGNED NOT NULL,
+    angefordert_von INT UNSIGNED NOT NULL,           -- für wen (Monteur)
+    erfasst_von     INT UNSIGNED NULL,               -- NULL = selbst; sonst Büro, das z. B. nach Anruf erfasst hat
     erstellt_am     DATETIME     NOT NULL,           -- Zeit auf dem Handy (auch offline)
     eingegangen_am  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP, -- Zeit am Server
     benoetigt_bis   DATE         NULL,
@@ -121,7 +130,15 @@ CREATE TABLE anforderung (
     version         INT UNSIGNED NOT NULL DEFAULT 1, -- optimistische Sperre (HTTP 409)
     CONSTRAINT fk_anf_projekt  FOREIGN KEY (projekt_id)      REFERENCES projekt(id),
     CONSTRAINT fk_anf_von      FOREIGN KEY (angefordert_von) REFERENCES benutzer(id),
+    CONSTRAINT fk_anf_erfasst  FOREIGN KEY (erfasst_von)     REFERENCES benutzer(id),
     CONSTRAINT fk_anf_freigabe FOREIGN KEY (freigegeben_von) REFERENCES benutzer(id),
+    -- Vier-Augen-Prinzip (A2 Kap. 4.2, A31): Wer angefordert oder erfasst hat,
+    -- darf nicht freigeben. Die API prüft das zuerst; die Datenbank ist die
+    -- zweite Sicherung, falls die API einen Fehler hat.
+    CONSTRAINT ck_anf_vier_augen CHECK (
+        freigegeben_von IS NULL
+        OR (freigegeben_von <> angefordert_von
+            AND (erfasst_von IS NULL OR freigegeben_von <> erfasst_von))),
     INDEX ix_anf_status (status, benoetigt_bis)
 ) ENGINE=InnoDB;
 
