@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android vertraut von Nutzern installierten Zertifikaten in Apps nicht automatisch.
+  Deshalb: System-Zertifikate + vom Nutzer installierte + das mitgelieferte
+  Zertifikat des MatApp-Servers (res/raw/matapp.cer, von den FISI geliefert).
+  Klartext (HTTP) ist verboten.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+            <certificates src="@raw/matapp" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

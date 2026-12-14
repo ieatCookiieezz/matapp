@@ -1,0 +1,163 @@
+using System.Security.Claims;
+using MatApp.Api.Daten;
+using MatApp.Api.Dienste;
+using MatApp.Api.Sicherheit;
+using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.EntityFrameworkCore;
+
+namespace MatApp.Api.Endpunkte;
+
+public record AnmeldeEingabe(string Benutzername, string Kennwort);
+public record PinAnmeldeEingabe(uint BenutzerId, string Pin);
+public record PinEingabe(string Pin);
+
+public static class AuthEndpunkte
+{
+    public const string GeraeteHeader = "X-Geraete-Token";
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        var auth = api.MapGroup("/auth").WithTags("Anmeldung");
+
+        auth.MapPost("/token", Token).AllowAnonymous()
+            .WithSummary("AD-Benutzer und Kennwort prüfen, Token ausgeben (Handy, Büro-Ausweichweg)");
+        auth.MapGet("/windows", Windows)
+            .RequireAuthorization(p => p.AddAuthenticationSchemes(NegotiateDefaults.AuthenticationScheme).RequireAuthenticatedUser())
+            .WithSummary("Automatische Windows-Anmeldung (Kerberos/NTLM) am Büro-PC, gibt Token aus");
+        auth.MapPost("/erneuern", Erneuern).RequireAuthorization()
+            .WithSummary("Token erneuern; liest dabei die AD-Gruppen neu");
+        auth.MapPost("/pin", Pin).AllowAnonymous()
+            .WithSummary("Wandtablet: Profil und PIN prüfen, kurze Sitzung starten; Sperre nach 5/10 Fehlversuchen");
+
+        var me = api.MapGroup("/me").WithTags("Anmeldung").RequireAuthorization();
+        me.MapGet("", Ich).WithSummary("Eigener Name und Rollen; bestimmt die Startseite");
+        me.MapPut("/pin", PinSetzen).WithSummary("Eigene PIN (4–6 Ziffern) festlegen oder ändern");
+    }
+
+    private static async Task<IResult> Ausgeben(BenutzerDienst bd, TokenDienst td, AdKonto ad)
+    {
+        if (!ad.Aktiv) return Fehler.Antwort(401, "Das Windows-Konto ist gesperrt oder abgelaufen.", "KONTO_GESPERRT");
+        var (b, rollen) = await bd.AbgleichenAsync(ad);
+        if (rollen.Count == 0)
+            return Fehler.Antwort(403, "Ihr Konto ist für die MatApp nicht freigeschaltet (keine Gruppe GG_MatApp_*).", "KEINE_ROLLE");
+        var (token, ablauf) = td.Ausstellen(b.Id, b.AdLogin, b.Anzeigename, rollen, "ad");
+        return Results.Ok(new
+        {
+            token, ablauf,
+            benutzer = new { b.Id, login = b.AdLogin, name = b.Anzeigename, rollen, pinGesetzt = b.PinHash != null },
+            startseite = BenutzerDienst.Startseite(rollen),
+        });
+    }
+
+    private static async Task<IResult> Token(AnmeldeEingabe e, AdDienst ad, BenutzerDienst bd, TokenDienst td)
+    {
+        if (string.IsNullOrWhiteSpace(e.Benutzername) || string.IsNullOrEmpty(e.Kennwort))
+            return Fehler.Eingabe("Benutzername und Kennwort eingeben.");
+        AdKonto? konto;
+        try { konto = ad.Anmelden(e.Benutzername, e.Kennwort); }
+        catch (AdNichtErreichbarException) { return Fehler.Antwort(503, "Anmeldeserver nicht erreichbar. Bitte später erneut versuchen.", "AD"); }
+        if (konto is null) return Fehler.Antwort(401, "Benutzername oder Kennwort falsch.", "ANMELDUNG");
+        return await Ausgeben(bd, td, konto);
+    }
+
+    private static async Task<IResult> Windows(ClaimsPrincipal u, AdDienst ad, BenutzerDienst bd, TokenDienst td)
+    {
+        var konto = ad.Lesen(u.Identity?.Name ?? "");
+        if (konto is null) return Fehler.Antwort(401, "Windows-Konto unbekannt.", "ANMELDUNG");
+        return await Ausgeben(bd, td, konto);
+    }
+
+    private static async Task<IResult> Erneuern(ClaimsPrincipal u, AdDienst ad, BenutzerDienst bd, TokenDienst td)
+    {
+        if (u.IstPinSitzung()) return Fehler.Verboten("PIN-Sitzungen werden nicht erneuert.");
+        var konto = ad.Lesen(u.Login());
+        if (konto is null) return Fehler.Antwort(401, "Konto nicht mehr vorhanden.", "ANMELDUNG");
+        return await Ausgeben(bd, td, konto);
+    }
+
+    private static async Task<IResult> Ich(ClaimsPrincipal u, MatAppDb db)
+    {
+        var b = await db.Benutzer.AsNoTracking().FirstAsync(x => x.Id == u.BenutzerId());
+        var rollen = u.FindAll(Claims.Rolle).Select(c => c.Value).ToList();
+        return Results.Ok(new
+        {
+            b.Id, login = b.AdLogin, name = b.Anzeigename, rollen,
+            art = u.FindFirstValue(Claims.Art), geraet = u.GeraetId(),
+            pinGesetzt = b.PinHash != null,
+            startseite = BenutzerDienst.Startseite(rollen),
+        });
+    }
+
+    private static async Task<IResult> PinSetzen(ClaimsPrincipal u, MatAppDb db, PinEingabe e)
+    {
+        if (u.IstPinSitzung()) return Fehler.Verboten("Die PIN wird nach der Anmeldung mit dem Windows-Konto festgelegt.");
+        if (!PinHasher.IstGueltig(e.Pin)) return Fehler.Eingabe("Die PIN besteht aus 4 bis 6 Ziffern.");
+        if (e.Pin.Distinct().Count() == 1 || "0123456789".Contains(e.Pin) || "9876543210".Contains(e.Pin))
+            return Fehler.Eingabe("Die PIN ist zu einfach (keine 1111 oder 1234).");
+        var b = await db.Benutzer.FirstAsync(x => x.Id == u.BenutzerId());
+        b.PinHash = PinHasher.Hash(e.Pin);
+        b.PinFehlversuche = 0;
+        b.PinGesperrtBis = null;
+        b.PinGesperrt = false;
+        await db.SaveChangesAsync();
+        return Results.Ok(new { meldung = "PIN gespeichert." });
+    }
+
+    // -----------------------------------------------------------------
+    // Wandtablet: Gerätetoken im Header + Profil + PIN (A2 Kap. 1.2, 4.2)
+    // -----------------------------------------------------------------
+    public static async Task<Geraet?> GeraetAusHeader(HttpRequest req, MatAppDb db)
+    {
+        var token = req.Headers[GeraeteHeader].ToString();
+        if (string.IsNullOrEmpty(token)) return null;
+        var hash = TokenDienst.Sha256Hex(token);
+        var g = await db.Geraet.FirstOrDefaultAsync(x => x.TokenHash == hash && x.Aktiv);
+        if (g is not null && (g.LetzterKontakt is null || g.LetzterKontakt < DateTime.Now.AddMinutes(-1)))
+        {
+            g.LetzterKontakt = DateTime.Now;
+            await db.SaveChangesAsync();
+        }
+        return g;
+    }
+
+    private static async Task<IResult> Pin(HttpRequest req, PinAnmeldeEingabe e, MatAppDb db, AdDienst ad, BenutzerDienst bd, TokenDienst td)
+    {
+        var geraet = await GeraetAusHeader(req, db);
+        if (geraet is null || geraet.Typ != "WANDTABLET")
+            return Fehler.Antwort(401, "Dieses Gerät ist nicht (mehr) registriert.", "GERAET");
+
+        var b = await db.Benutzer.FirstOrDefaultAsync(x => x.Id == e.BenutzerId && x.Aktiv);
+        if (b is null || b.PinHash is null) return Fehler.Antwort(401, "Für dieses Profil ist keine PIN festgelegt.", "KEINE_PIN");
+
+        var jetzt = DateTime.Now;
+        if (b.PinGesperrt)
+            return Fehler.Antwort(403, "Profil gesperrt nach 10 Fehlversuchen. Büro oder Admin muss entsperren.", "PIN_GESPERRT");
+        if (b.PinGesperrtBis > jetzt)
+            return Fehler.Antwort(403, $"Zu viele Fehlversuche. Wieder möglich um {b.PinGesperrtBis:HH:mm} Uhr.", "PIN_PAUSE");
+
+        if (!PinHasher.Pruefen(e.Pin ?? "", b.PinHash))
+        {
+            b.PinFehlversuche++;
+            string text;
+            if (b.PinFehlversuche >= 10) { b.PinGesperrt = true; text = "PIN falsch. Profil ist jetzt gesperrt – bitte Büro melden."; }
+            else if (b.PinFehlversuche % 5 == 0) { b.PinGesperrtBis = jetzt.AddMinutes(5); text = "PIN falsch. Profil für 5 Minuten gesperrt."; }
+            else text = $"PIN falsch. Noch {5 - b.PinFehlversuche % 5} Versuch(e) bis zur Pause.";
+            await db.SaveChangesAsync();
+            return Fehler.Antwort(401, text, "PIN_FALSCH");
+        }
+
+        // PIN ersetzt nur das Kennwort, nicht die Prüfung im AD
+        AdKonto? konto;
+        try { konto = ad.Lesen(b.AdLogin); }
+        catch (AdNichtErreichbarException) { return Fehler.Antwort(503, "Anmeldeserver nicht erreichbar.", "AD"); }
+        if (konto is null || !konto.Aktiv) return Fehler.Antwort(401, "Windows-Konto gesperrt.", "KONTO_GESPERRT");
+        var (_, rollen) = await bd.AbgleichenAsync(konto);
+        if (!rollen.Contains(Rollen.Lager)) return Fehler.Antwort(403, "Keine Rolle Lager.", "KEINE_ROLLE");
+
+        b.PinFehlversuche = 0;
+        b.PinGesperrtBis = null;
+        await db.SaveChangesAsync();
+        var (token, ablauf) = td.Ausstellen(b.Id, b.AdLogin, b.Anzeigename, new[] { Rollen.Lager }, "pin", geraet.Id);
+        return Results.Ok(new { token, ablauf, benutzer = new { b.Id, name = b.Anzeigename }, abmeldenNachSekunden = 120 });
+    }
+}

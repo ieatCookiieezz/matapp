@@ -1,0 +1,89 @@
+/* MatApp – Büro-Oberfläche. Grundschrift 15 px, Kontrast ≥ 4,5:1 (A2 Kap. 6.1) */
+:root {
+  --blau: #1d4f91; --blau-hell: #e8eff9; --text: #1b1f24; --grau: #5b6470; --linie: #d5dbe3;
+  --hinter: #f4f6f9; --weiss: #fff; --rot: #b3261e; --gruen: #1e6b34; --gelb: #8a5a00; --fokus: #ffbf47;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { font-size: 15px; }
+body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--hinter); }
+a { color: var(--blau); }
+:focus-visible { outline: 3px solid var(--fokus); outline-offset: 1px; }
+h1 { font-size: 1.4rem; margin: 0 0 .8rem; }
+h2 { font-size: 1.15rem; margin: 1.2rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
+
+header.kopf { display: flex; align-items: center; gap: 1rem; background: var(--blau); color: #fff; padding: .55rem 1rem; }
+header.kopf .logo { font-weight: 700; font-size: 1.1rem; }
+header.kopf .wer { margin-left: auto; font-size: .93rem; }
+header.kopf button { background: transparent; color: #fff; border: 1px solid #fff9; }
+
+.rahmen { display: grid; grid-template-columns: 210px 1fr; min-height: calc(100vh - 46px); }
+nav.menue { background: var(--weiss); border-right: 1px solid var(--linie); padding: .8rem 0; }
+nav.menue a { display: block; padding: .6rem 1.1rem; text-decoration: none; color: var(--text); border-left: 4px solid transparent; }
+nav.menue a.aktiv { background: var(--blau-hell); border-left-color: var(--blau); font-weight: 600; }
+nav.menue a .zahl { float: right; background: var(--rot); color: #fff; border-radius: 9px; padding: 0 .45rem; font-size: .8rem; }
+main { padding: 1rem 1.3rem; min-width: 0; }
+
+.zweispaltig { display: grid; grid-template-columns: minmax(420px, 1.15fr) minmax(380px, 1fr); gap: 1rem; align-items: start; }
+.karte { background: var(--weiss); border: 1px solid var(--linie); border-radius: 6px; padding: 1rem; }
+.leer { color: var(--grau); padding: 2rem; text-align: center; }
+
+.filter { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .7rem; align-items: end; }
+label { display: block; font-size: .87rem; color: var(--grau); margin-bottom: .2rem; }
+input, select, textarea { font: inherit; padding: .42rem .5rem; border: 1px solid #9aa4b1; border-radius: 4px; background: #fff; color: var(--text); }
+textarea { width: 100%; min-height: 4rem; }
+button, .knopf { font: inherit; padding: .45rem .9rem; border-radius: 4px; border: 1px solid #8a94a1; background: #fff; color: var(--text); cursor: pointer; text-decoration: none; display: inline-block; }
+button.primaer { background: var(--blau); color: #fff; border-color: var(--blau); }
+button.gruen { background: var(--gruen); color: #fff; border-color: var(--gruen); }
+button.rot { background: #fff; color: var(--rot); border-color: var(--rot); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.knoepfe { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+
+table { border-collapse: collapse; width: 100%; background: var(--weiss); }
+th, td { text-align: left; padding: .45rem .55rem; border-bottom: 1px solid var(--linie); vertical-align: top; }
+th { font-size: .85rem; color: var(--grau); font-weight: 600; background: #fafbfc; position: sticky; top: 0; }
+th[data-sort] { cursor: pointer; }
+tbody tr.wahl { cursor: pointer; }
+tbody tr.wahl:hover { background: #f0f4fa; }
+tbody tr.gewaehlt { background: var(--blau-hell); }
+td.zahl, th.zahl { text-align: right; }
+.klein { font-size: .85rem; color: var(--grau); }
+.eilig { color: var(--rot); font-weight: 700; }
+.ueber { color: var(--rot); }
+
+/* Status: Text + Symbol + Farbe, nie nur Farbe (UA5) */
+.status { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .5rem; border-radius: 10px; font-size: .85rem; font-weight: 600; white-space: nowrap; border: 1px solid currentColor; }
+.statusleiste { display: flex; gap: 2px; margin: .6rem 0; flex-wrap: wrap; }
+.statusleiste span { flex: 1; min-width: 70px; text-align: center; font-size: .78rem; padding: .3rem .2rem; background: #eceff3; color: var(--grau); }
+.statusleiste span.erledigt { background: #cfe3d6; color: #123f20; }
+.statusleiste span.jetzt { background: var(--blau); color: #fff; font-weight: 700; }
+
+.meldung { padding: .6rem .8rem; border-radius: 4px; margin: .5rem 0; }
+.meldung.fehler { background: #fde8e7; color: #7d1a14; border: 1px solid #f0b4b0; }
+.meldung.ok { background: #e3f3e7; color: #154d26; border: 1px solid #a9d6b5; }
+.meldung.info { background: #fff5dc; color: #5c3d00; border: 1px solid #ebd08f; }
+.feldfehler { color: var(--rot); font-size: .85rem; margin-top: .2rem; }
+
+.fotos { display: flex; gap: .5rem; flex-wrap: wrap; }
+.fotos img { width: 120px; height: 90px; object-fit: cover; border: 1px solid var(--linie); border-radius: 4px; cursor: zoom-in; }
+.chat { max-height: 240px; overflow-y: auto; border: 1px solid var(--linie); border-radius: 4px; padding: .5rem; background: #fafbfc; }
+.chat .n { margin-bottom: .5rem; }
+.chat .n b { font-size: .87rem; }
+.verlauf li { margin-bottom: .25rem; }
+.raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; }
+dialog { border: 1px solid var(--linie); border-radius: 6px; max-width: 90vw; }
+dialog::backdrop { background: #0006; }
+
+/* Anmeldeseite */
+.anmeldung { max-width: 420px; margin: 8vh auto; }
+.anmeldung input { width: 100%; }
+.anmeldung .knopf, .anmeldung button { width: 100%; margin-top: .6rem; padding: .7rem; }
+.trenner { text-align: center; color: var(--grau); margin: 1rem 0 .2rem; }
+
+@media (max-width: 1000px) {
+  .zweispaltig { grid-template-columns: 1fr; }
+  .rahmen { grid-template-columns: 1fr; }
+  nav.menue { display: flex; overflow-x: auto; padding: 0; }
+  nav.menue a { white-space: nowrap; border-left: 0; border-bottom: 4px solid transparent; }
+}

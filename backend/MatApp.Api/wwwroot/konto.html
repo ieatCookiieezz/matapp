@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MatApp – Mein Konto</title>
+  <link rel="stylesheet" href="/css/matapp.css">
+</head>
+<body>
+  <header class="kopf"><span class="logo">MatApp</span><span class="wer" id="wer"></span>
+    <a class="knopf" id="zumBuero" href="/buero.html" hidden style="color:#fff;border-color:#fff9">Zur Büro-Ansicht</a>
+    <button type="button" onclick="Sitzung.abmelden()">Abmelden</button></header>
+  <main style="max-width:720px;margin:auto">
+    <div class="karte">
+      <h1>PIN für das Wandtablet</h1>
+      <p>Am Wandtablet im Lager tippen Sie Ihre Profilkachel an und geben diese PIN ein. Gespeichert wird nur ein Hash, nicht die PIN selbst.</p>
+      <p id="pinStand" class="klein"></p>
+      <form id="pinForm" novalidate>
+        <div class="raster">
+          <div><label for="pin1">Neue PIN (4–6 Ziffern)</label><input id="pin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
+          <div><label for="pin2">PIN wiederholen</label><input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
+        </div>
+        <div class="knoepfe"><button class="primaer" type="submit">PIN speichern</button></div>
+      </form>
+      <div id="pinMeldung" aria-live="polite"></div>
+    </div>
+    <div class="karte" style="margin-top:1rem">
+      <h1>Android-App</h1>
+      <p>Eine App für Handy (Ansicht Monteur) und Wandtablet (Ansicht Lager). Nach der Anmeldung entscheidet die Rolle, welche Ansicht erscheint.</p>
+      <ol>
+        <li>Stammzertifikat installieren: <a href="/download/matapp.cer">matapp.cer</a> (Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat)</li>
+        <li>App installieren: <a href="/download/matapp.apk">matapp.apk</a> (Installation aus unbekannten Quellen einmalig erlauben)</li>
+        <li>Server-Adresse in der App: <code id="adresse"></code></li>
+      </ol>
+    </div>
+  </main>
+  <script src="/js/gemeinsam.js"></script>
+  <script>
+    (async () => {
+      const ich = await anmeldungPruefen(); if (!ich) return;
+      $('#wer').textContent = `${ich.name} · ${ich.rollen.join(', ')}`;
+      $('#zumBuero').hidden = !Sitzung.hat('BUERO', 'GF', 'ADMIN');
+      $('#pinStand').textContent = ich.pinGesetzt ? 'Sie haben bereits eine PIN festgelegt. Hier können Sie sie ändern.' : 'Sie haben noch keine PIN festgelegt.';
+      $('#adresse').textContent = location.origin;
+    })();
+    $('#pinForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const p1 = $('#pin1').value, p2 = $('#pin2').value;
+      if (!/^\d{4,6}$/.test(p1)) return meldung('#pinMeldung', 'Die PIN besteht aus 4 bis 6 Ziffern.');
+      if (p1 !== p2) return meldung('#pinMeldung', 'Die beiden Eingaben stimmen nicht überein.');
+      try { await api('PUT', '/me/pin', { pin: p1 }); meldung('#pinMeldung', 'PIN gespeichert.', 'ok'); $('#pinForm').reset(); $('#pinStand').textContent = 'PIN ist festgelegt.'; }
+      catch (f) { meldung('#pinMeldung', f.message); }
+    });
+  </script>
+</body>
+</html>

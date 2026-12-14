@@ -1,0 +1,77 @@
+﻿using MatApp.App.Dienste;
+using MatApp.App.Seiten;
+
+namespace MatApp.App;
+
+/// <summary>
+/// Eine App, zwei Startseiten (Systemarchitektur 1.1):
+///   als Wandtablet eingerichtet → Lager (Profilkacheln)
+///   mit AD-Konto angemeldet     → Monteur (Liste der eigenen Anforderungen)
+///   sonst                       → Anmeldung
+/// </summary>
+public partial class App : Application
+{
+    public static ApiClient Api { get; } = new();
+    public static Speicher Speicher { get; } = new();
+    public static SyncDienst Sync { get; } = new(Api, Speicher);
+    public static BenutzerInfo? Ich { get; set; }
+
+    public App()
+    {
+        InitializeComponent();
+        UserAppTheme = AppTheme.Light;
+    }
+
+    protected override Window CreateWindow(IActivationState? activationState) =>
+        new(new NavigationPage(new LadeSeite()) { BarBackgroundColor = Ui.Ui.Blau, BarTextColor = Colors.White });
+
+    /// <summary>Startseite je nach Modus und Anmeldung wählen.</summary>
+    public static async Task StartseiteZeigenAsync()
+    {
+        await Speicher.InitAsync();
+        Page start;
+        var geraet = await SecureStorage.Default.GetAsync("geraetToken");
+        if (!string.IsNullOrEmpty(geraet))
+        {
+            Api.GeraeteToken = geraet;
+            start = new ProfilSeite();
+        }
+        else
+        {
+            Api.Token = await SecureStorage.Default.GetAsync("token");
+            var ich = Preferences.Default.Get("ich", "");
+            if (!string.IsNullOrEmpty(Api.Token) && ich.Length > 0)
+            {
+                Ich = System.Text.Json.JsonSerializer.Deserialize<BenutzerInfo>(ich, ApiClient.Json);
+                start = Ich!.Rollen.Contains("MONTEUR") ? new MonteurListeSeite() : new KontoSeite();
+            }
+            else start = new AnmeldeSeite();
+        }
+        WurzelSetzen(start);
+    }
+
+    public static void WurzelSetzen(Page p)
+    {
+        var w = Current!.Windows[0];
+        w.Page = new NavigationPage(p) { BarBackgroundColor = Ui.Ui.Blau, BarTextColor = Colors.White };
+    }
+
+    public static async Task AnmeldungSpeichernAsync(AnmeldeAntwort a)
+    {
+        Api.Token = a.Token;
+        Ich = a.Benutzer;
+        await SecureStorage.Default.SetAsync("token", a.Token);
+        Preferences.Default.Set("ich", System.Text.Json.JsonSerializer.Serialize(a.Benutzer, ApiClient.Json));
+        Preferences.Default.Set("tokenAblauf", a.Ablauf);
+    }
+
+    public static async Task AbmeldenAsync()
+    {
+        Api.Token = null;
+        Ich = null;
+        SecureStorage.Default.Remove("token");
+        Preferences.Default.Remove("ich");
+        await Task.CompletedTask;
+        WurzelSetzen(new AnmeldeSeite());
+    }
+}

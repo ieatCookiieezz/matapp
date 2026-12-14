@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MatApp – Anmeldung</title>
+  <link rel="stylesheet" href="/css/matapp.css">
+</head>
+<body>
+  <header class="kopf"><span class="logo">MatApp</span><span>Materialanforderung · Holzbau Rheingau</span></header>
+  <main>
+    <div class="anmeldung karte">
+      <h1>Anmelden</h1>
+      <p class="klein">Mit Ihrem Windows-Konto. Es gibt kein eigenes App-Kennwort.</p>
+      <button type="button" id="windows" class="primaer">Mit Windows-Anmeldung fortfahren</button>
+      <div class="trenner">oder Benutzername und Kennwort</div>
+      <form id="formular" novalidate>
+        <label for="benutzer">Windows-Benutzername</label>
+        <input id="benutzer" name="benutzer" autocomplete="username" placeholder="z. B. s.kraus" required>
+        <label for="kennwort" style="margin-top:.6rem">Windows-Kennwort</label>
+        <input id="kennwort" name="kennwort" type="password" autocomplete="current-password" required>
+        <button type="submit">Anmelden</button>
+      </form>
+      <div id="meldung" aria-live="polite"></div>
+      <p class="klein" style="margin-top:1rem">Monteure und Lager nutzen die Android-App.
+        <a href="/konto.html">App und PIN</a> · <a href="/swagger">API-Beschreibung</a></p>
+    </div>
+  </main>
+  <script src="/js/gemeinsam.js"></script>
+  <script>
+    const zurueck = new URLSearchParams(location.search).get('zurueck');
+    function weiter(antwort) {
+      Sitzung.token = antwort.token;
+      Sitzung.ich = antwort.benutzer;
+      const ziel = zurueck && zurueck.startsWith('/') && !zurueck.startsWith('//') ? zurueck : antwort.startseite;
+      location.href = ziel || '/konto.html';
+    }
+    $('#formular').addEventListener('submit', async e => {
+      e.preventDefault();
+      const b = $('#benutzer').value.trim(), k = $('#kennwort').value;
+      if (!b || !k) return meldung('#meldung', !b ? 'Bitte den Benutzernamen eingeben.' : 'Bitte das Kennwort eingeben.');
+      meldung('#meldung', 'Anmeldung läuft …', 'info');
+      try { weiter(await api('POST', '/auth/token', { benutzername: b, kennwort: k }, { ohneToken: true, ohneUmleitung: true })); }
+      catch (f) { meldung('#meldung', f.message); $('#kennwort').select(); }
+    });
+    // Automatische Anmeldung am Büro-PC (Kerberos/NTLM, Gruppenrichtlinie "Lokales Intranet")
+    $('#windows').addEventListener('click', async () => {
+      meldung('#meldung', 'Windows-Anmeldung läuft …', 'info');
+      try { weiter(await api('GET', '/auth/windows', undefined, { ohneToken: true, ohneUmleitung: true, credentials: 'include' })); }
+      catch (f) { meldung('#meldung', f.status === 401 ? 'Windows-Anmeldung nicht möglich – bitte Benutzername und Kennwort eingeben.' : f.message); }
+    });
+    if (Sitzung.token) api('GET', '/me', undefined, { ohneUmleitung: true }).then(ich => location.href = ich.startseite || '/konto.html').catch(() => Sitzung.token = null);
+    $('#benutzer').focus();
+  </script>
+</body>
+</html>

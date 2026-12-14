@@ -12,6 +12,8 @@ secrets.json
 *.jks
 *.keystore
 local.properties
+*.cer
+startkennwoerter_*.csv
 
 # ---------------------------------------------------------------
 # .NET / Visual Studio / Rider
@@ -24,6 +26,7 @@ obj/
 *.suo
 TestResults/
 publish/
+dist/
 
 # ---------------------------------------------------------------
 # Android / Gradle

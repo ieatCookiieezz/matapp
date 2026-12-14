@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+	  MatApp – Android-App für Holzbau Rheingau (eine .apk, zwei Startseiten):
+	    Handy      → Ansicht Monteur (anfordern, Foto, Status, Rückfragen)
+	    Wandtablet → Ansicht Lager (Profilkachel + PIN, Packliste, gepackt/geliefert)
+	  Bauen:  dotnet publish -f net11.0-android -c Release   (siehe ../apk_bauen.ps1)
+	-->
+	<PropertyGroup>
+		<TargetFramework>net11.0-android</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>MatApp.App</RootNamespace>
+		<UseMaui>true</UseMaui>
+		<SingleProject>true</SingleProject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+
+		<ApplicationTitle>MatApp</ApplicationTitle>
+		<ApplicationId>de.holzbaurheingau.matapp</ApplicationId>
+		<ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+
+		<!-- Android 8.0 und neuer; Release als .apk statt .aab (A2 Kap. 8.2) -->
+		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<AndroidUseAapt2>true</AndroidUseAapt2>
+		<RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+		<!-- Trimming nur für das Framework; sqlite-net und JSON-Modelle nutzen Reflection -->
+		<TrimMode>partial</TrimMode>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#1D4F91" />
+		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#1D4F91" BaseSize="128,128" />
+		<MauiFont Include="Resources\Fonts\*" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+		<!-- Offline-Speicher auf dem Gerät (A2 Kap. 8.3) -->
+		<PackageReference Include="sqlite-net-pcl" Version="1.9.172" />
+		<PackageReference Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />
+		<!-- Sicherheitskorrektur GHSA-2m69-gcr7-jv3q: neuere native SQLite-Bibliothek erzwingen -->
+		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3.android" Version="2.1.14" />
+	</ItemGroup>
+
+</Project>

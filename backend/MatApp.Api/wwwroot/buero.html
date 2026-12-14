@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MatApp – Büro</title>
+  <link rel="stylesheet" href="/css/matapp.css">
+</head>
+<body>
+  <header class="kopf">
+    <span class="logo">MatApp</span><span>Büro</span>
+    <span class="wer" id="wer"></span>
+    <button type="button" onclick="Sitzung.abmelden()">Abmelden</button>
+  </header>
+  <div class="rahmen">
+    <nav class="menue" aria-label="Hauptmenü">
+      <a href="#eingang" data-rolle="BUERO GF">Eingang <span class="zahl" id="zahlEingang" hidden></span></a>
+      <a href="#alle" data-rolle="BUERO GF">Alle Anforderungen</a>
+      <a href="#erfassen" data-rolle="BUERO">Für Monteur erfassen</a>
+      <a href="#stammdaten" data-rolle="BUERO GF">Stammdaten</a>
+      <a href="#bestand" data-rolle="BUERO GF">Bestand</a>
+      <a href="#berichte" data-rolle="BUERO GF">Berichte</a>
+      <a href="#personen" data-rolle="BUERO ADMIN">Personen / PIN</a>
+      <a href="#geraete" data-rolle="ADMIN">Geräte</a>
+      <a href="/konto.html">Meine PIN</a>
+    </nav>
+    <main id="inhalt" tabindex="-1"></main>
+  </div>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlgForm">
+      <h2 id="dlgTitel"></h2>
+      <div id="dlgText"></div>
+      <div id="dlgFehler"></div>
+      <div class="knoepfe"><button value="ok" class="primaer" id="dlgOk">OK</button><button value="abbruch" formnovalidate>Abbrechen</button></div>
+    </form>
+  </dialog>
+  <dialog id="bildDlg"><img id="bildGross" alt="Foto zur Anforderung" style="max-width:85vw;max-height:80vh"><form method="dialog"><button>Schließen</button></form></dialog>
+
+  <script src="/js/gemeinsam.js"></script>
+  <script src="/js/buero.js"></script>
+</body>
+</html>
