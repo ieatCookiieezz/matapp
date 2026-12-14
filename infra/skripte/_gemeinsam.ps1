@@ -11,7 +11,7 @@ $script:MatAppRoot = 'C:\MatApp'
 $script:LogDir     = Join-Path $MatAppRoot 'logs\skripte'
 $script:EventQuelle = 'MatApp-Skripte'
 
-New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+New-Item -ItemType Directory -Force -Path $LogDir -WhatIf:$false | Out-Null
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($EventQuelle)) {
     New-EventLog -LogName Application -Source $EventQuelle
@@ -26,7 +26,7 @@ function Write-Protokoll {
         [ValidateSet('INFO','OK','WARNUNG','FEHLER')][string]$Stufe = 'INFO'
     )
     $zeile = '{0:yyyy-MM-dd HH:mm:ss} [{1,-7}] {2}' -f (Get-Date), $Stufe, $Text
-    Add-Content -Path $script:LogDatei -Value $zeile -Encoding utf8
+    Add-Content -Path $script:LogDatei -Value $zeile -Encoding utf8 -WhatIf:$false   # auch im Probelauf protokollieren
     $farbe = @{ INFO='Gray'; OK='Green'; WARNUNG='Yellow'; FEHLER='Red' }[$Stufe]
     Write-Host $zeile -ForegroundColor $farbe
 }

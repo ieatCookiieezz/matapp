@@ -46,8 +46,26 @@ Alle Personen und Projekte in den Testdaten sind frei erfunden.
 | `04_Sicherung_pruefen.ps1` | letzte Sicherung vorhanden, aktuell, vollständig? | 07:00 |
 | `05_Speicherplatz_pruefen.ps1` | Freigaben und Datenträger, Warnung 20 %, kritisch 10 % | 07:15 |
 | `06_Ausrollen.ps1` | neue Version nur 06–18 Uhr, mit Sicherung, Health-Check und Rückfall | – |
+| `07_AD_uebertragen.ps1` | AD-Struktur (OUs, Gruppen inkl. AGDLP, Benutzer, svc_matapp) exportieren / auf andere Domäne einspielen | – |
 
 Meldungen gehen ins Ereignisprotokoll (Quelle `MatApp-Skripte`) und nach `C:\MatApp\logs\skripte`.
+
+## Auf eine andere Test-Instanz übertragen
+
+1. Auf dem Ziel-DC das Repository klonen (oder `infra/skripte` kopieren).
+2. AD einspielen – `ad_struktur.json` ist der exportierte Stand von DC01 (ohne Kennwörter/SIDs):
+   ```powershell
+   cd infra\skripte
+   .\07_AD_uebertragen.ps1 -Import -WhatIf               # Probelauf
+   .\07_AD_uebertragen.ps1 -Import -OhneKennwortwechsel  # Testinstanz
+   ```
+   Neue Startkennwörter: `C:\MatApp\geheim\startkennwoerter_<Zeit>.csv`. Nur Gruppen: `-NurGruppen`.
+   Nach Änderungen am AD der Quelle neu exportieren: `.\07_AD_uebertragen.ps1 -Export`.
+3. Weiter mit Schritt 3–7 der Einrichtung (MariaDB, `00_MatApp_einrichten.ps1`, Ausrollen, APK).
+   Die Domäne erkennt die Einrichtung selbst; in der App unter »Einstellungen« die Server-Adresse
+   des Ziels eintragen (Standard ist `https://10.93.128.121`).
+4. Freigaben/NTFS-Rechte der Abteilungslaufwerke werden nicht übertragen – die DL_*-Gruppen sind
+   aber angelegt und können direkt berechtigt werden.
 
 ## Abweichungen vom Entwurf
 

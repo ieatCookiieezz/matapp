@@ -1,0 +1,291 @@
+﻿{
+    "hinweis":  "MatApp AD-Struktur ohne Kennwörter/SIDs. Einspielen mit 07_AD_uebertragen.ps1 -Import",
+    "quelle":  "holzbauer.local",
+    "erstellt":  "2026-12-14 11:50",
+    "ous":  [
+                "OU=Dienstkonten",
+                "OU=Ausgeschieden",
+                "OU=Benutzer",
+                "OU=Gruppen"
+            ],
+    "gruppen":  [
+                    {
+                        "name":  "DL_Buero_Verwaltung_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Geschaeftsfuehrung_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Montage_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Planung_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Projekte_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Projekte_Lesen",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "DL_Werkstatt_Lager_Aendern",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "DomainLocal",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_Buero_Verwaltung",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+                                            "DL_Buero_Verwaltung_Aendern",
+                                            "DL_Projekte_Aendern"
+                                        ]
+                    },
+                    {
+                        "name":  "GG_Geschaeftsfuehrung",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+                                            "DL_Geschaeftsfuehrung_Aendern",
+                                            "DL_Projekte_Lesen"
+                                        ]
+                    },
+                    {
+                        "name":  "GG_MatApp_Admin",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  "MatApp: Administration – Geräte, Entsperren",
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_MatApp_Buero",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  "MatApp: Büro – Eingang, Freigabe, Übersichten",
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_MatApp_GF",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  "MatApp: Geschäftsführung – Auswertungen",
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_MatApp_Lager",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  "MatApp: Lager – Packliste, gepackt/geliefert",
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_MatApp_Monteur",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  "MatApp: Monteure – anfordern, Foto, Status",
+                        "mitgliedVon":  [
+
+                                        ]
+                    },
+                    {
+                        "name":  "GG_Montage",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+                                            "DL_Montage_Aendern",
+                                            "DL_Projekte_Lesen"
+                                        ]
+                    },
+                    {
+                        "name":  "GG_Planung",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+                                            "DL_Planung_Aendern",
+                                            "DL_Projekte_Aendern"
+                                        ]
+                    },
+                    {
+                        "name":  "GG_Werkstatt_Lager",
+                        "ou":  "OU=Gruppen",
+                        "bereich":  "Global",
+                        "kategorie":  "Security",
+                        "beschreibung":  null,
+                        "mitgliedVon":  [
+                                            "DL_Projekte_Lesen",
+                                            "DL_Werkstatt_Lager_Aendern"
+                                        ]
+                    }
+                ],
+    "benutzer":  [
+                     {
+                         "login":  "j.weber",
+                         "name":  "Jonas Weber",
+                         "vorname":  "Jonas",
+                         "nachname":  "Weber",
+                         "anzeigename":  "Jonas Weber",
+                         "abteilung":  "Lager",
+                         "firma":  "Holzbau Rheingau GmbH",
+                         "beschreibung":  null,
+                         "ou":  "OU=Benutzer",
+                         "aktiv":  true,
+                         "ablauf":  null,
+                         "kennwortLaeuftNieAb":  false,
+                         "kennwortNichtAenderbar":  false,
+                         "gruppen":  [
+                                         "GG_MatApp_Lager",
+                                         "GG_Werkstatt_Lager"
+                                     ]
+                     },
+                     {
+                         "login":  "m.brenner",
+                         "name":  "Markus Brenner",
+                         "vorname":  "Markus",
+                         "nachname":  "Brenner",
+                         "anzeigename":  "Markus Brenner",
+                         "abteilung":  "Montage",
+                         "firma":  "Holzbau Rheingau GmbH",
+                         "beschreibung":  null,
+                         "ou":  "OU=Benutzer",
+                         "aktiv":  true,
+                         "ablauf":  null,
+                         "kennwortLaeuftNieAb":  false,
+                         "kennwortNichtAenderbar":  false,
+                         "gruppen":  [
+                                         "GG_MatApp_Monteur",
+                                         "GG_Montage"
+                                     ]
+                     },
+                     {
+                         "login":  "s.kraus",
+                         "name":  "Sabine Kraus",
+                         "vorname":  "Sabine",
+                         "nachname":  "Kraus",
+                         "anzeigename":  "Sabine Kraus",
+                         "abteilung":  "Buero",
+                         "firma":  "Holzbau Rheingau GmbH",
+                         "beschreibung":  null,
+                         "ou":  "OU=Benutzer",
+                         "aktiv":  true,
+                         "ablauf":  null,
+                         "kennwortLaeuftNieAb":  false,
+                         "kennwortNichtAenderbar":  false,
+                         "gruppen":  [
+                                         "GG_Buero_Verwaltung",
+                                         "GG_MatApp_Buero"
+                                     ]
+                     },
+                     {
+                         "login":  "svc_matapp",
+                         "name":  "svc_matapp",
+                         "vorname":  null,
+                         "nachname":  null,
+                         "anzeigename":  null,
+                         "abteilung":  null,
+                         "firma":  null,
+                         "beschreibung":  "MatApp REST-API: liest Benutzer und Gruppen per LDAP",
+                         "ou":  "OU=Dienstkonten",
+                         "aktiv":  true,
+                         "ablauf":  null,
+                         "kennwortLaeuftNieAb":  true,
+                         "kennwortNichtAenderbar":  true,
+                         "gruppen":  [
+
+                                     ]
+                     },
+                     {
+                         "login":  "t.albrecht",
+                         "name":  "Thomas Albrecht",
+                         "vorname":  "Thomas",
+                         "nachname":  "Albrecht",
+                         "anzeigename":  "Thomas Albrecht",
+                         "abteilung":  "Geschaeftsfuehrung",
+                         "firma":  "Holzbau Rheingau GmbH",
+                         "beschreibung":  null,
+                         "ou":  "OU=Benutzer",
+                         "aktiv":  true,
+                         "ablauf":  null,
+                         "kennwortLaeuftNieAb":  false,
+                         "kennwortNichtAenderbar":  false,
+                         "gruppen":  [
+                                         "GG_Geschaeftsfuehrung",
+                                         "GG_MatApp_Buero",
+                                         "GG_MatApp_GF"
+                                     ]
+                     }
+                 ],
+    "sonderMitglieder":  [
+                             {
+                                 "login":  "Administrator",
+                                 "gruppe":  "GG_MatApp_Admin"
+                             }
+                         ]
+}

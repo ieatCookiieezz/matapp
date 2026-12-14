@@ -75,6 +75,16 @@ $rollenGruppe = [ordered]@{
     'GF'      = @('GG_MatApp_GF',      'MatApp: Geschäftsführung – Auswertungen')
     'Admin'   = @('GG_MatApp_Admin',   'MatApp: Administration – Geräte, Entsperren')
 }
+# Abteilungsgruppen anlegen, falls sie fehlen (frische Instanz; DL_*-Gruppen
+# und Freigaben überträgt 07_AD_uebertragen.ps1)
+foreach ($g in ($abteilungsGruppe.Values | Sort-Object -Unique)) {
+    if (-not (Get-ADGroup -Filter "Name -eq '$g'")) {
+        if ($PSCmdlet.ShouldProcess($g, 'Gruppe anlegen')) {
+            New-ADGroup -Name $g -GroupScope Global -GroupCategory Security -Path $ouGruppen
+            Write-Protokoll "Gruppe angelegt: $g" OK
+        }
+    }
+}
 foreach ($r in $rollenGruppe.Values) {
     if (-not (Get-ADGroup -Filter "Name -eq '$($r[0])'")) {
         if ($PSCmdlet.ShouldProcess($r[0], 'Gruppe anlegen')) {

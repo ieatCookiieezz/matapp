@@ -1,4 +1,9 @@
 ﻿# =====================================================================
+# VERALTET – nicht mehr verwenden. Ersetzt durch
+#   infra/skripte/01_Konten_anlegen.ps1   (Konten aus CSV)
+#   infra/skripte/07_AD_uebertragen.ps1   (komplette AD-Struktur übertragen)
+# Dieses Skript legt eine abweichende OU-Struktur (OU=MatApp) an.
+# =====================================================================
 # MatApp – Schritt 03: OUs, Rollengruppen und Testbenutzer im AD
 # Ausführen: PowerShell als HOLZBAU\Administrator, NACH Schritt 02.
 # Mehrfach ausführbar: Vorhandenes wird übersprungen.
