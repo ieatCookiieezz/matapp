@@ -332,8 +332,10 @@ public class NeuSeite : ContentPage
     {
         if (!MediaPicker.Default.IsCaptureSupported) { _fehler.Text = "Dieses Gerät hat keine Kamera."; return; }
         if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted) { _fehler.Text = "Ohne Kamera-Berechtigung kein Foto. Bitte in den Android-Einstellungen erlauben."; return; }
-        var foto = await MediaPicker.Default.CapturePhotoAsync();
-        Aktivitaet?.Invoke();   // Zeit in der Kamera zählt nicht als Leerlauf
+        FileResult? foto;
+        LagerSitzung.Extern = true;   // Zeit in der Kamera zählt nicht als Leerlauf (Wandhandy)
+        try { foto = await MediaPicker.Default.CapturePhotoAsync(); }
+        finally { LagerSitzung.Extern = false; Aktivitaet?.Invoke(); }
         if (foto is null) return;
 
         var id = Guid.NewGuid();

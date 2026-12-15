@@ -21,6 +21,8 @@ internal static class LagerSitzung
     private static DateTime _monteurAblauf = DateTime.MinValue;
     private static IDispatcherTimer? _wache;
     public static bool MonteurAngemeldet => _monteurAblauf > DateTime.MinValue;
+    /// <summary>Kamera o. Ä. ist offen: Leerlauf zählt nicht (nur das Ende der PIN-Sitzung).</summary>
+    public static bool Extern;
 
     /// <summary>Gepufferte Meldungen, falls das WLAN kurz weg ist (A2 Kap. 6.2).</summary>
     public static readonly List<(Guid Id, uint Nr, string Status, uint Version, string Token)> Ausstehend = new();
@@ -56,7 +58,7 @@ internal static class LagerSitzung
                 if (!MonteurAngemeldet) { _wache.Stop(); return; }
                 // 30 s Puffer vor Ablauf des Tokens; unvollständige Eingaben gehen dabei verloren,
                 // bereits »gesendete« liegen im Ausgang und gehen bei der nächsten PIN-Anmeldung raus.
-                if (DateTime.Now - LetzteEingabe > Leerlauf || DateTime.Now > _monteurAblauf.AddSeconds(-30)) Abmelden();
+                if ((!Extern && DateTime.Now - LetzteEingabe > Leerlauf) || DateTime.Now > _monteurAblauf.AddSeconds(-30)) Abmelden();
             };
         }
         _wache.Start();
