@@ -12,25 +12,20 @@
     <button type="button" onclick="Sitzung.abmelden()">Abmelden</button></header>
   <main style="max-width:720px;margin:auto">
     <div class="karte">
-      <h1>PIN für das Wandhandy</h1>
-      <p>Am Wandhandy (Monteur und Lager) tippen Sie Ihre Profilkachel an und geben nur noch diese PIN ein. Gespeichert wird nur ein Hash, nicht die PIN selbst.</p>
+      <h1>PIN für das Wandtablet</h1>
+      <p>Am Wandtablet (Monteur und Lager) tippen Sie Ihr Profil an und geben Ihre PIN ein.
+      Die PIN richtet <b>nur der Administrator</b> ein oder ändert sie – bitte dort melden.
+      Wer am Tablet noch kein Profil hat, tippt dort auf <b>»Neu hier? Zugang anfragen«</b>.</p>
       <p id="pinStand" class="klein"></p>
-      <form id="pinForm" novalidate>
-        <div class="raster">
-          <div><label for="pin1">Neue PIN (4–6 Ziffern)</label><input id="pin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
-          <div><label for="pin2">PIN wiederholen</label><input id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
-        </div>
-        <div class="knoepfe"><button class="primaer" type="submit">PIN speichern</button></div>
-      </form>
-      <div id="pinMeldung" aria-live="polite"></div>
     </div>
     <div class="karte" style="margin-top:1rem">
       <h1>Android-App</h1>
-      <p>Eine App für Handy (Ansicht Monteur) und Wandtablet (Ansicht Lager). Nach der Anmeldung entscheidet die Rolle, welche Ansicht erscheint.</p>
+      <p>Eine App für das eigene Handy (Monteur, Anmeldung mit dem Windows-Konto) und das Wandtablet (Nutzerauswahl und PIN).</p>
       <ol>
         <li>Stammzertifikat installieren: <a href="/download/matapp.cer">matapp.cer</a> (Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat)</li>
         <li>App installieren: <a href="/download/matapp.apk">matapp.apk</a> (Installation aus unbekannten Quellen einmalig erlauben)</li>
-        <li>Server-Adresse in der App: <code id="adresse"></code></li>
+        <li>Wandtablet: beim ersten Start den QR-Code scannen, den der Administrator unter »Geräte« erzeugt.</li>
+        <li>Eigenes Handy: »Persönliches Handy – mit Windows-Konto anmelden«, Server-Adresse: <code id="adresse"></code></li>
       </ol>
     </div>
   </main>
@@ -40,17 +35,9 @@
       const ich = await anmeldungPruefen(); if (!ich) return;
       $('#wer').textContent = `${ich.name} · ${ich.rollen.join(', ')}`;
       $('#zumBuero').hidden = !Sitzung.hat('BUERO', 'GF', 'ADMIN');
-      $('#pinStand').textContent = ich.pinGesetzt ? 'Sie haben bereits eine PIN festgelegt. Hier können Sie sie ändern.' : 'Sie haben noch keine PIN festgelegt.';
+      $('#pinStand').textContent = ich.pinGesetzt ? '✓ Für Sie ist eine PIN eingerichtet.' : 'Für Sie ist noch keine PIN eingerichtet.';
       $('#adresse').textContent = location.origin;
     })();
-    $('#pinForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const p1 = $('#pin1').value, p2 = $('#pin2').value;
-      if (!/^\d{4,6}$/.test(p1)) return meldung('#pinMeldung', 'Die PIN besteht aus 4 bis 6 Ziffern.');
-      if (p1 !== p2) return meldung('#pinMeldung', 'Die beiden Eingaben stimmen nicht überein.');
-      try { await api('PUT', '/me/pin', { pin: p1 }); meldung('#pinMeldung', 'PIN gespeichert.', 'ok'); $('#pinForm').reset(); $('#pinStand').textContent = 'PIN ist festgelegt.'; }
-      catch (f) { meldung('#pinMeldung', f.message); }
-    });
   </script>
 </body>
 </html>

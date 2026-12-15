@@ -20,7 +20,7 @@ jeder Aufruf den Header `Authorization: Bearer <token>`. Die maschinenlesbare Be
 Fehler kommen immer als `{ "fehler": "Text für den Nutzer", "code": "VERSION" }`.
 Codes: `EINGABE`, `ROLLE`, `NICHT_GEFUNDEN`, `KONFLIKT`, `VERSION`, `STATUSWECHSEL`, `NICHT_AENDERBAR`,
 `VIER_AUGEN`, `DOPPELT`, `PRUEFSUMME`, `ANMELDUNG`, `KONTO_GESPERRT`, `KEINE_ROLLE`, `GERAET`, `KEINE_PIN`,
-`PIN_FALSCH`, `PIN_PAUSE`, `PIN_GESPERRT`, `AD`, `SERVER`.
+`PIN_FALSCH`, `PIN_PAUSE`, `PIN_GESPERRT`, `AD`, `SERVER`, `NICHT_UEBERNOMMEN`, `SCHON_UEBERNOMMEN`, `ZU_VIELE`.
 
 Rollen kommen aus den AD-Gruppen: `GG_MatApp_Monteur` → MONTEUR, `_Buero` → BUERO, `_Lager` → LAGER,
 `_GF` → GF, `_Admin` → ADMIN.
@@ -39,7 +39,7 @@ Spalte „Genutzt von“: **B** = Büro-Oberfläche im Browser (`wwwroot/buero.h
 | POST | `/auth/erneuern` | alle mit AD-Token | B, M | Token erneuern, AD-Gruppen neu lesen |
 | POST | `/auth/pin` | Wandtablet (Header `X-Geraete-Token`) | L | Profil + PIN prüfen → Token mit den Rollen MONTEUR und/oder LAGER (nie Büro/GF/Admin), Gerät; 10 min (Lager) bzw. 20 min (Monteur), Antwort enthält `rollen`. Body `{benutzerId, pin}`. 5 Fehlversuche → 5 min Pause, 10 → gesperrt |
 | GET | `/me` | alle | B | eigener Name, Rollen, PIN gesetzt?, Startseite |
-| PUT | `/me/pin` | alle mit AD-Token | B, M | eigene PIN (4–6 Ziffern) festlegen. Body `{pin}` |
+| PUT | `/me/pin` | – | – | **entfallen** (seit 15.12.): antwortet 403 mit Hinweis – die PIN richtet nur der Admin ein (`PUT /benutzer/{id}/pin`) |
 
 ### Stammdaten
 
@@ -100,14 +100,25 @@ zusätzlich CHECK-Constraint `ck_anf_vier_augen` in der Datenbank).
 
 | Methode | Pfad | Rollen | Genutzt von | Zweck |
 |---|---|---|---|---|
-| GET | `/packliste?status=FREIGEGEBEN\|GEPACKT` | LAGER (nur PIN-Sitzung) | L | Packliste mit Lagerort je Position, »eilig« oben |
-| GET | `/geraete/profile` | Wandtablet (Header `X-Geraete-Token`) | L | Profilkacheln der Personen mit Rolle LAGER oder MONTEUR (`rollen`, PIN gesetzt/gesperrt) |
+| GET | `/packliste?status=BESTELLUNGEN\|FREIGEGEBEN\|GEPACKT` | LAGER (nur PIN-Sitzung) | L | Drei Reiter: `BESTELLUNGEN` = freigegeben, noch niemandem zugeordnet · `FREIGEGEBEN` = »Zu packen« (übernommen, eigene zuerst, `uebernommenVon`, `eigene`) · `GEPACKT` = wartet auf Lieferung. Lagerort je Position, »eilig« oben |
+| POST | `/anforderungen/{id}/uebernehmen` | LAGER (nur PIN-Sitzung) | L | Bestellung übernehmen → »Zu packen«. Body `{version}`. Schon übernommen → 409 `SCHON_UEBERNOMMEN` |
+| POST | `/anforderungen/{id}/zurueckgeben` | LAGER (nur PIN-Sitzung) | L | Übernommene Bestellung zurück in »Bestellungen«. Body `{version}` |
+| GET | `/geraete/profile` | Wandtablet (Header `X-Geraete-Token`) | L | Profilkacheln: **alle** Personen mit Rolle LAGER oder MONTEUR (vom Server alle 15 min aus dem AD übernommen), `rollen`, PIN gesetzt/gesperrt |
+| POST | `/geraete/zugangsanfrage` | Wandtablet (Header `X-Geraete-Token`) | L | Ticket an den Admin: Body `{name, rolleWunsch: MONTEUR\|LAGER, nachricht}`; höchstens 10 offene je Gerät |
 | GET | `/geraete` | ADMIN | B | registrierte Geräte |
-| POST | `/geraete` | ADMIN | B | Wandtablet registrieren → `geraeteToken` (nur einmal angezeigt; gespeichert wird SHA-256) |
+| POST | `/geraete` | ADMIN | B | Wandtablet registrieren → `geraeteToken`, `einrichtung` (`matapp://einrichten?server=…&token=…`) und `qrCode` (PNG als Data-URL) – nur einmal angezeigt; gespeichert wird SHA-256 |
 | POST | `/geraete/{id}/sperren` | ADMIN | B | Gerät sperren – alle Sitzungen sofort ungültig |
-| POST | `/geraete/{id}/token` | ADMIN | B | neues Gerätetoken |
+| POST | `/geraete/{id}/token` | ADMIN | B | neues Gerätetoken mit neuem QR-Code |
+| GET | `/zugangsanfragen?offen=true` | ADMIN | B | Tickets vom Wandtablet |
+| POST | `/zugangsanfragen/{id}/erledigen` | ADMIN | B | Ticket schließen. Body `{status: ERLEDIGT\|ABGELEHNT, antwort}` |
 | GET | `/benutzer?rolle=MONTEUR` | BUERO, GF, ADMIN | B | Personen mit Rollen und PIN-Zustand |
-| POST | `/benutzer/{id}/pin-entsperren` | BUERO, ADMIN | B | PIN-Sperre aufheben |
+| POST | `/benutzer/abgleichen` | ADMIN | B | Mitglieder der AD-Gruppen GG_MatApp_* sofort übernehmen (läuft sonst alle 15 min) |
+| PUT | `/benutzer/{id}/pin` | ADMIN (nicht per PIN-Sitzung) | B | PIN (4–6 Ziffern, nicht 1111/1234) einrichten oder ändern. Body `{pin}` |
+| DELETE | `/benutzer/{id}/pin` | ADMIN | B | PIN entfernen – Profil am Tablet gesperrt |
+| POST | `/benutzer/{id}/pin-entsperren` | BUERO, ADMIN | B | PIN-Sperre nach Fehlversuchen aufheben |
+
+Ablauf im Lager: Büro gibt frei → **Bestellungen** → Lagerist wählt aus und übernimmt → **Zu packen** →
+`GEPACKT` (vorher übernehmen, sonst 409 `NICHT_UEBERNOMMEN`) → **Gepackt** → `GELIEFERT`.
 
 ### Berichte und Betrieb
 
@@ -121,8 +132,8 @@ zusätzlich CHECK-Constraint `ck_anf_vier_augen` in der Datenbank).
 | Pfad | Inhalt |
 |---|---|
 | `/` | Anmeldeseite (Windows-Anmeldung oder Benutzername/Kennwort) |
-| `/buero.html` | Büro-Oberfläche (Eingang, Alle, Erfassen, Stammdaten, Bestand, Berichte, Personen, Geräte) |
-| `/konto.html` | eigene PIN, Download von App und Zertifikat |
+| `/buero.html` | Büro-Oberfläche (Eingang, Alle, Erfassen, Stammdaten, Bestand, Berichte, Personen/PIN, Geräte mit QR-Code, Tickets) |
+| `/konto.html` | Hinweis zur PIN, Download von App und Zertifikat |
 | `/download/matapp.apk` | Android-App |
 | `/download/matapp.cer` | Stammzertifikat des Servers |
 | `/swagger`, `/openapi/v1.json` | API-Beschreibung |

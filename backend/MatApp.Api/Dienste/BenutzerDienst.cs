@@ -10,7 +10,35 @@ namespace MatApp.Api.Dienste;
 /// </summary>
 public class BenutzerDienst(MatAppDb db)
 {
-    public async Task<(Benutzer benutzer, List<string> rollen)> AbgleichenAsync(AdKonto ad)
+    /// <summary>
+    /// Alle Mitglieder der GG_MatApp_*-Gruppen aus dem AD übernehmen und Personen,
+    /// die keine Gruppe mehr haben, abgleichen. So stehen am Wandtablet alle Profile
+    /// bereit, ohne dass sich jemand vorher mit dem Windows-Konto anmelden muss.
+    /// </summary>
+    public async Task<(int personen, int aktiv)> AdAbgleichAsync(AdDienst ad)
+    {
+        var gruppen = await db.Rolle.AsNoTracking().Select(r => r.AdGruppe).ToListAsync();
+        var konten = ad.KontenInGruppen(gruppen);
+        foreach (var k in konten) await AbgleichenAsync(k, anmeldung: false);
+
+        // Wer nicht mehr in einer Gruppe ist: Rollen entfernen bzw. als ausgeschieden markieren
+        var gefunden = konten.Select(k => k.Login).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var uebrige = await db.Benutzer.Where(b => b.Aktiv).Select(b => b.AdLogin).ToListAsync();
+        foreach (var login in uebrige.Where(l => !gefunden.Contains(l)))
+        {
+            var k = ad.Lesen(login);
+            if (k is not null) await AbgleichenAsync(k, anmeldung: false);
+            else
+            {
+                var b = await db.Benutzer.FirstAsync(x => x.AdLogin == login);
+                b.Aktiv = false;
+                await db.SaveChangesAsync();
+            }
+        }
+        return (konten.Count, konten.Count(k => k.Aktiv));
+    }
+
+    public async Task<(Benutzer benutzer, List<string> rollen)> AbgleichenAsync(AdKonto ad, bool anmeldung = true)
     {
         var alleRollen = await db.Rolle.AsNoTracking().ToListAsync();
         var gruppen = new HashSet<string>(ad.Gruppen, StringComparer.OrdinalIgnoreCase);
@@ -24,7 +52,7 @@ public class BenutzerDienst(MatAppDb db)
         }
         b.Anzeigename = ad.Anzeigename;
         b.Aktiv = ad.Aktiv;
-        b.LetzteAnmeldung = DateTime.Now;
+        if (anmeldung) b.LetzteAnmeldung = DateTime.Now;
 
         var sollIds = sollRollen.Select(r => r.Id).ToHashSet();
         foreach (var weg in b.Rollen.Where(r => !sollIds.Contains(r.RolleId)).ToList())

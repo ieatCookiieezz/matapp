@@ -43,6 +43,8 @@ public static class StatusRegeln
             return Fehler.Verboten($"Ihre Rolle darf den Status »{Text(neu)}« hier nicht setzen.");
         if (!r.Von.Contains(a.Status))
             return Fehler.Konflikt($"Von »{Text(a.Status)}« nach »{Text(neu)}« ist nicht möglich.", "STATUSWECHSEL");
+        if (neu == Gepackt && a.UebernommenVon is null)
+            return Fehler.Konflikt("Bitte die Bestellung zuerst unter »Bestellungen« übernehmen.", "NICHT_UEBERNOMMEN");
         if (r.BrauchtKommentar && string.IsNullOrWhiteSpace(kommentar))
             return Fehler.Eingabe(neu == Rueckfrage ? "Bitte die Rückfrage eintragen." : "Bitte eine Begründung angeben.");
 

@@ -20,6 +20,9 @@ public class AusgangEintrag
     public uint? Nr { get; set; }
     public string? LetzterFehler { get; set; }
     public string Kurztext { get; set; } = "";
+    /// <summary>Für die Karte »Nr. – · Eltville« / »OSB-Platte, Schrauben« solange noch keine Nummer da ist.</summary>
+    public string? Ort { get; set; }
+    public string? Artikeltext { get; set; }
     /// <summary>Wer die Anforderung erfasst hat. Am Wandhandy (mehrere Personen) wird nur mit
     /// dessen Anmeldung gesendet; null = ältere Einträge vom persönlichen Handy.</summary>
     public uint? BenutzerId { get; set; }

@@ -45,6 +45,7 @@
 		<PackageReference Include="SQLitePCLRaw.bundle_green" Version="2.1.11" />
 		<!-- Sicherheitskorrektur GHSA-2m69-gcr7-jv3q: neuere native SQLite-Bibliothek erzwingen -->
 		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3.android" Version="2.1.14" />
+		<PackageReference Include="ZXing.Net" Version="0.16.11" />
 	</ItemGroup>
 
 </Project>

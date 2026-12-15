@@ -109,9 +109,22 @@ public class ProfilSeite : ContentPage
             Content = new VerticalStackLayout
             {
                 Padding = 24, Spacing = 16,
-                Children = { Titel("Profil antippen", 30), _info, _kacheln },
+                Children =
+                {
+                    Titel("Profil antippen", 30), _info, _kacheln,
+                    // Anmeldung nur über vorgegebene Profile + PIN; wer fehlt, stellt ein Ticket
+                    new BoxView { HeightRequest = 10, Color = Colors.Transparent },
+                    NeuKnopf(),
+                },
             },
         };
+    }
+
+    private View NeuKnopf()
+    {
+        var b = Knopf("Neu hier? Zugang beim Administrator anfragen", async () => await Navigation.PushAsync(new ZugangsanfrageSeite()));
+        b.HorizontalOptions = LayoutOptions.Center; b.WidthRequest = 560;
+        return b;
     }
 
     protected override async void OnAppearing()
@@ -157,7 +170,7 @@ public class ProfilSeite : ContentPage
         _kacheln.Children.Clear();
         foreach (var pr in p.Profile)
         {
-            var zusatz = !pr.PinGesetzt ? "keine PIN" : pr.Gesperrt ? "✕ gesperrt" : pr.PauseBis is { } bis ? $"⏸ bis {bis:HH:mm}" : "";
+            var zusatz = !pr.PinGesetzt ? "PIN fehlt – Admin" : pr.Gesperrt ? "✕ gesperrt" : pr.PauseBis is { } bis ? $"⏸ bis {bis:HH:mm}" : "";
             var rolle = string.Join(" · ", (pr.Rollen ?? new()).Select(r => r == "MONTEUR" ? "Monteur" : r == "LAGER" ? "Lager" : r));
             var knopf = new Button
             {
@@ -168,12 +181,69 @@ public class ProfilSeite : ContentPage
             };
             knopf.Clicked += async (_, _) =>
             {
-                if (!pr.PinGesetzt) { await DisplayAlertAsync("Keine PIN", "Bitte zuerst mit dem Windows-Konto anmelden (Büro-PC oder Handy → »Mein Konto«) und eine PIN festlegen.", "OK"); return; }
+                if (!pr.PinGesetzt) { await DisplayAlertAsync("Noch keine PIN", "Für dieses Profil hat der Administrator noch keine PIN eingerichtet. Bitte beim Administrator melden.", "OK"); return; }
+                if (pr.Gesperrt) { await DisplayAlertAsync("Gesperrt", "Nach 10 falschen PINs gesperrt. Büro oder Administrator entsperrt das Profil.", "OK"); return; }
                 await Navigation.PushAsync(new PinSeite(pr));
             };
             _kacheln.Add(knopf);
         }
-        if (p.Profile.Count == 0) _kacheln.Add(L("Keine Personen mit Rolle Monteur oder Lager (AD-Gruppen GG_MatApp_Monteur / GG_MatApp_Lager). Jede Person meldet sich einmal mit dem Windows-Konto an und legt eine PIN fest.", farbe: Grau));
+        if (p.Profile.Count == 0) _kacheln.Add(L("Noch keine Profile. Der Administrator nimmt Personen in die AD-Gruppen GG_MatApp_Monteur / GG_MatApp_Lager auf und richtet die PIN ein.", farbe: Grau));
+    }
+}
+
+/// <summary>Ticket an den Administrator: Wer am Wandtablet kein Profil hat, fragt den Zugang an.</summary>
+public class ZugangsanfrageSeite : ContentPage
+{
+    public ZugangsanfrageSeite()
+    {
+        Title = "Zugang anfragen";
+        BackgroundColor = Hinter;
+        LagerSitzung.Eingabe();
+        var name = new Entry { Placeholder = "Vorname Nachname", FontSize = 22, MaxLength = 100 };
+        var nachricht = new Editor { Placeholder = "z. B. neu in der Werkstatt seit Montag", FontSize = 20, MaxLength = 500, HeightRequest = 120 };
+        string? bereich = null;
+        Button? monteur = null, lager = null;
+        void Waehlen(string b)
+        {
+            bereich = b;
+            monteur!.BackgroundColor = b == "MONTEUR" ? Blau : Colors.White; monteur.TextColor = b == "MONTEUR" ? Colors.White : Blau;
+            lager!.BackgroundColor = b == "LAGER" ? Blau : Colors.White; lager.TextColor = b == "LAGER" ? Colors.White : Blau;
+        }
+        monteur = Knopf("Montage (Material anfordern)", () => { Waehlen("MONTEUR"); return Task.CompletedTask; });
+        lager = Knopf("Werkstatt / Lager (packen)", () => { Waehlen("LAGER"); return Task.CompletedTask; });
+        var meldung = L("", 20, Rot);
+        var bereiche = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 16 };
+        bereiche.Add(monteur, 0, 0); bereiche.Add(lager, 1, 0);
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 28, Spacing = 14, MaximumWidthRequest = 900,
+                Children =
+                {
+                    Titel("Zugang beim Administrator anfragen", 28),
+                    L("Der Administrator legt Ihr Profil an und teilt Ihnen die PIN persönlich mit.", 20, Grau),
+                    L("Ihr Name *", 18, Grau), name,
+                    L("Wofür brauchen Sie das Tablet?", 18, Grau), bereiche,
+                    L("Nachricht (freiwillig)", 18, Grau), nachricht,
+                    meldung,
+                    Haupt("Anfrage senden", async () =>
+                    {
+                        LagerSitzung.Eingabe();
+                        if (string.IsNullOrWhiteSpace(name.Text)) { meldung.Text = "Bitte Ihren Namen eingeben."; return; }
+                        try
+                        {
+                            await App.Api.ZugangAnfragenAsync(new ZugangsanfrageSenden(name.Text.Trim(), bereich, string.IsNullOrWhiteSpace(nachricht.Text) ? null : nachricht.Text.Trim()));
+                            Rueckmeldung();
+                            await DisplayAlertAsync("Gesendet", "Ihre Anfrage liegt beim Administrator. Sie bekommen die PIN persönlich.", "OK");
+                            await Navigation.PopAsync();
+                        }
+                        catch (ApiFehler f) { meldung.Text = f.Message; }
+                    }),
+                },
+            },
+        };
     }
 }
 
@@ -254,36 +324,50 @@ public class PinSeite : ContentPage
     }
 }
 
+/// <summary>
+/// Lager am Wandtablet, drei Reiter:
+///   Bestellungen – vom Büro freigegeben, noch niemandem zugeordnet; auswählen und »übernehmen«
+///   Zu packen    – übernommen (eigene zuerst); packen und »gepackt« melden
+///   Gepackt      – wartet auf Lieferung; »geliefert« melden
+/// </summary>
 public class PacklisteSeite : ContentPage
 {
-    private string _reiter = "FREIGEGEBEN";
+    private const string Bestellungen = "BESTELLUNGEN", ZuPacken = "FREIGEGEBEN", Gepackt = "GEPACKT";
+    private string _reiter = Bestellungen;
+    private readonly HashSet<Guid> _auswahl = new();
+    private List<PackAnforderung> _eintraege = new();
     private readonly VerticalStackLayout _liste = new() { Spacing = 0 };
     private readonly Label _kopf = L("", 20, Colors.White, true);
     private readonly Label _offline = new() { BackgroundColor = Gelb, Padding = 10, FontSize = 18, IsVisible = false, Text = "Offline – Meldungen werden nachgesendet" };
-    private readonly Button _tabPacken, _tabGepackt;
+    private readonly Button _tabBestellt, _tabPacken, _tabGepackt, _uebernehmen;
     private IDispatcherTimer? _leerlauf, _aktualisieren;
 
     public PacklisteSeite()
     {
-        Title = "Packliste";
+        Title = "Lager";
         BackgroundColor = Hinter;
         NavigationPage.SetHasNavigationBar(this, false);
 
-        _tabPacken = Knopf("▣ Zu packen", () => ReiterAsync("FREIGEGEBEN"));
-        _tabGepackt = Knopf("➜ Gepackt", () => ReiterAsync("GEPACKT"));
+        _tabBestellt = Knopf("📥 Bestellungen", () => ReiterAsync(Bestellungen));
+        _tabPacken = Knopf("▣ Zu packen", () => ReiterAsync(ZuPacken));
+        _tabGepackt = Knopf("➜ Gepackt", () => ReiterAsync(Gepackt));
         var abmelden = Knopf("Abmelden", () => { LagerSitzung.Abmelden(); return Task.CompletedTask; }, Colors.White, Blau);
 
         var kopf = new Grid { BackgroundColor = Blau, Padding = new(16, 8), ColumnSpacing = 10,
-            ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) } };
-        kopf.Add(_kopf, 0, 0); kopf.Add(_tabPacken, 1, 0); kopf.Add(_tabGepackt, 2, 0); kopf.Add(abmelden, 3, 0);
+            ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) } };
+        kopf.Add(_kopf, 0, 0); kopf.Add(_tabBestellt, 1, 0); kopf.Add(_tabPacken, 2, 0); kopf.Add(_tabGepackt, 3, 0); kopf.Add(abmelden, 4, 0);
         _kopf.VerticalOptions = LayoutOptions.Center;
+
+        // Leiste unten: ausgewählte Bestellungen auf »Zu packen« weiterleiten
+        _uebernehmen = Knopf("Auswahl übernehmen → Zu packen", UebernehmenAsync, Gruen, Colors.White, true);
+        _uebernehmen.Margin = new(16, 8, 16, 12);
+        _uebernehmen.IsVisible = false;
 
         var scroll = new ScrollView { Content = new VerticalStackLayout { Padding = 16, Children = { _offline, _liste } } };
         scroll.Scrolled += (_, _) => LagerSitzung.Eingabe();
-        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
-        g.Add(kopf, 0, 0); g.Add(scroll, 0, 1);
+        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) } };
+        g.Add(kopf, 0, 0); g.Add(scroll, 0, 1); g.Add(_uebernehmen, 0, 2);
         Content = g;
-        // jede Berührung zählt als Eingabe
         g.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(LagerSitzung.Eingabe) });
     }
 
@@ -303,16 +387,22 @@ public class PacklisteSeite : ContentPage
 
     protected override void OnDisappearing() { base.OnDisappearing(); _leerlauf?.Stop(); _aktualisieren?.Stop(); }
 
-    private async Task ReiterAsync(string r) { LagerSitzung.Eingabe(); _reiter = r; await LadenAsync(); }
+    private async Task ReiterAsync(string r) { LagerSitzung.Eingabe(); _reiter = r; _auswahl.Clear(); await LadenAsync(); }
+
+    private void ReiterFaerben()
+    {
+        foreach (var (b, r) in new[] { (_tabBestellt, Bestellungen), (_tabPacken, ZuPacken), (_tabGepackt, Gepackt) })
+        {
+            b.BackgroundColor = _reiter == r ? Colors.White : Blau;
+            b.TextColor = _reiter == r ? Blau : Colors.White;
+            b.BorderColor = Colors.White;
+        }
+    }
 
     private async Task LadenAsync()
     {
         if (LagerSitzung.Token is null) { LagerSitzung.Abmelden(); return; }
-        _tabPacken.BackgroundColor = _reiter == "FREIGEGEBEN" ? Colors.White : Blau;
-        _tabPacken.TextColor = _reiter == "FREIGEGEBEN" ? Blau : Colors.White;
-        _tabGepackt.BackgroundColor = _reiter == "GEPACKT" ? Colors.White : Blau;
-        _tabGepackt.TextColor = _reiter == "GEPACKT" ? Blau : Colors.White;
-
+        ReiterFaerben();
         Packliste? p;
         try
         {
@@ -327,23 +417,42 @@ public class PacklisteSeite : ContentPage
             _offline.IsVisible = true;
         }
         _kopf.Text = $"{LagerSitzung.Name} · Stand {(p?.Stand ?? DateTime.Now):HH:mm}";
+        _eintraege = p?.Anforderungen.Where(a => LagerSitzung.Ausstehend.All(m => m.Id != a.Id)).ToList() ?? new();
+        _auswahl.RemoveWhere(id => _eintraege.All(a => a.Id != id));
+        Zeichnen();
+    }
+
+    private void Zeichnen()
+    {
         _liste.Children.Clear();
-        var eintraege = p?.Anforderungen.Where(a => LagerSitzung.Ausstehend.All(m => m.Id != a.Id)).ToList() ?? new();
-        if (eintraege.Count == 0)
+        _uebernehmen.IsVisible = _reiter == Bestellungen && _auswahl.Count > 0;
+        _uebernehmen.Text = $"{_auswahl.Count} Bestellung(en) übernehmen → Zu packen";
+        if (_eintraege.Count == 0)
         {
-            _liste.Add(L(_reiter == "FREIGEGEBEN" ? "Nichts zu packen. 👍" : "Nichts gepackt, das auf Lieferung wartet.", 24, Grau));
+            _liste.Add(L(_reiter switch
+            {
+                Bestellungen => "Keine neuen Bestellungen. 👍",
+                ZuPacken => "Nichts zu packen. Neue Aufträge unter »Bestellungen« übernehmen.",
+                _ => "Nichts gepackt, das auf Lieferung wartet.",
+            }, 24, Grau));
             return;
         }
-        foreach (var a in eintraege) _liste.Add(KarteFuer(a));
+        if (_reiter == Bestellungen)
+            _liste.Add(L("Bestellungen antippen und auswählen, dann unten »übernehmen«.", 19, Grau));
+        foreach (var a in _eintraege) _liste.Add(KarteFuer(a));
     }
 
     private View KarteFuer(PackAnforderung a)
     {
         var eilig = a.Dringlichkeit == "EILIG";
-        var kopf = new HorizontalStackLayout { Spacing = 16, Children = { L($"Nr. {a.Nr}", 26, fett: true) } };
+        var gewaehlt = _auswahl.Contains(a.Id);
+        var kopf = new HorizontalStackLayout { Spacing = 16 };
+        if (_reiter == Bestellungen) kopf.Add(L(gewaehlt ? "☑" : "☐", 32, gewaehlt ? Gruen : Grau, true));
+        kopf.Add(L($"Nr. {a.Nr}", 26, fett: true));
         if (eilig) kopf.Add(L("⚡ EILIG", 24, Rot, true));
         kopf.Add(L($"{a.Projekt ?? "ohne Projekt"} · {a.Baustelle} · für {a.Fuer}", 20));
         kopf.Add(L($"bis {Datum(a.BenoetigtBis)}{(a.Ueberfaellig ? " ⚠" : "")}", 20, a.Ueberfaellig ? Rot : Grau));
+        foreach (var k in kopf.Children.OfType<Label>()) k.VerticalOptions = LayoutOptions.Center;
 
         var tab = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new(new GridLength(320)), new(GridLength.Star), new(new GridLength(160)) } };
         var zeile = 0;
@@ -357,12 +466,63 @@ public class PacklisteSeite : ContentPage
         }
         var inhalt = new VerticalStackLayout { Spacing = 10, Children = { kopf, tab } };
         if (a.Bemerkung is not null) inhalt.Add(L("Bemerkung: " + a.Bemerkung, 18, Grau));
+        if (_reiter == ZuPacken && a.UebernommenVon is not null)
+            inhalt.Add(L(a.Eigene ? "Von Ihnen übernommen" : $"Übernommen von {a.UebernommenVon}", 18, a.Eigene ? Gruen : Grau, a.Eigene));
 
-        var neu = a.Status == "FREIGEGEBEN" ? "GEPACKT" : "GELIEFERT";
-        var knopf = Knopf(neu == "GEPACKT" ? "▣  Gepackt melden" : "➜  Geliefert melden", () => MeldenAsync(a, neu), neu == "GEPACKT" ? Gruen : Color.FromArgb("#00636B"), Colors.White, true);
-        knopf.HorizontalOptions = LayoutOptions.End; knopf.WidthRequest = 360;
-        inhalt.Add(knopf);
-        return Karte(inhalt, eilig ? Rot : null);
+        var knoepfe = new HorizontalStackLayout { Spacing = 12, HorizontalOptions = LayoutOptions.End };
+        switch (_reiter)
+        {
+            case Bestellungen:
+                knoepfe.Add(Knopf("Nur diese übernehmen", () => UebernehmenAsync(new[] { a })));
+                break;
+            case ZuPacken:
+                knoepfe.Add(Knopf("↩ Zurück in Bestellungen", () => ZurueckAsync(a)));
+                var gp = Knopf("▣  Gepackt melden", () => MeldenAsync(a, "GEPACKT"), Gruen, Colors.White, true);
+                gp.WidthRequest = 340; knoepfe.Add(gp);
+                break;
+            default:
+                var gl = Knopf("➜  Geliefert melden", () => MeldenAsync(a, "GELIEFERT"), Color.FromArgb("#00636B"), Colors.White, true);
+                gl.WidthRequest = 340; knoepfe.Add(gl);
+                break;
+        }
+        inhalt.Add(knoepfe);
+
+        var karte = Karte(inhalt, gewaehlt ? Gruen : eilig ? Rot : null, gewaehlt ? Color.FromArgb("#E6F2EA") : null);
+        if (_reiter == Bestellungen)
+            karte.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() =>
+            {
+                LagerSitzung.Eingabe();
+                if (!_auswahl.Remove(a.Id)) _auswahl.Add(a.Id);
+                Zeichnen();
+            }) });
+        return karte;
+    }
+
+    private Task UebernehmenAsync() => UebernehmenAsync(_eintraege.Where(a => _auswahl.Contains(a.Id)).ToList());
+
+    private async Task UebernehmenAsync(IEnumerable<PackAnforderung> liste)
+    {
+        LagerSitzung.Eingabe();
+        var ok = 0; var fehler = new List<string>();
+        foreach (var a in liste)
+        {
+            try { await App.Api.UebernehmenAsync(a.Id, a.Version, true, LagerSitzung.Token!); ok++; }
+            catch (ApiFehler f) { fehler.Add($"Nr. {a.Nr}: {f.Message}"); }
+        }
+        _auswahl.Clear();
+        if (ok > 0) Rueckmeldung();
+        if (fehler.Count > 0) await DisplayAlertAsync("Nicht alles übernommen", string.Join("\n", fehler), "OK");
+        // gleich weiter zu »Zu packen«
+        _reiter = ok > 0 ? ZuPacken : _reiter;
+        await LadenAsync();
+    }
+
+    private async Task ZurueckAsync(PackAnforderung a)
+    {
+        LagerSitzung.Eingabe();
+        try { await App.Api.UebernehmenAsync(a.Id, a.Version, false, LagerSitzung.Token!); Rueckmeldung(); }
+        catch (ApiFehler f) { await DisplayAlertAsync("Nicht zurückgelegt", f.Message, "OK"); }
+        await LadenAsync();
     }
 
     private async Task MeldenAsync(PackAnforderung a, string neu)

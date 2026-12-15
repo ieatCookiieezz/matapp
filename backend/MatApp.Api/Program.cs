@@ -53,6 +53,7 @@ builder.Services.AddSingleton(new AdOptionen
 });
 builder.Services.AddSingleton<AdDienst>();
 builder.Services.AddScoped<BenutzerDienst>();
+builder.Services.AddHostedService<AdAbgleichDienst>();   // Profile am Wandtablet aus den AD-Gruppen
 
 // ---------- Anmeldung: Token (Standard) + Windows-Anmeldung für den Büro-PC ----------
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

@@ -80,6 +80,35 @@ public class AdDienst(AdOptionen opt, ILogger<AdDienst> log)
         }
     }
 
+    /// <summary>
+    /// Alle Konten, die (auch verschachtelt) Mitglied einer der Gruppen sind – für die
+    /// vorgegebene Nutzerauswahl am Wandtablet, ohne dass sich jemand vorher anmelden muss.
+    /// </summary>
+    public List<AdKonto> KontenInGruppen(IEnumerable<string> gruppen)
+    {
+        try
+        {
+            using var ctx = NeuerKontext();
+            var logins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in gruppen)
+            {
+                using var g = GroupPrincipal.FindByIdentity(ctx, IdentityType.SamAccountName, name);
+                if (g is null) { log.LogWarning("AD-Gruppe {Gruppe} nicht gefunden", name); continue; }
+                foreach (var m in g.GetMembers(recursive: true))
+                {
+                    try { if (m is UserPrincipal && m.SamAccountName is { } s) logins.Add(s.ToLowerInvariant()); }
+                    finally { m.Dispose(); }
+                }
+            }
+            return logins.Select(l => Lesen(ctx, l)).OfType<AdKonto>().ToList();
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "AD nicht erreichbar beim Abgleich der Gruppen");
+            throw new AdNichtErreichbarException(ex);
+        }
+    }
+
     private static AdKonto? Lesen(PrincipalContext ctx, string login)
     {
         using var u = UserPrincipal.FindByIdentity(ctx, IdentityType.SamAccountName, login);

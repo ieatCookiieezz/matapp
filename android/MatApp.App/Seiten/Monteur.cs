@@ -1,36 +1,41 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MatApp.App.Dienste;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics.Platform;
 using static MatApp.App.Ui.Ui;
 
 namespace MatApp.App.Seiten;
 
 // =====================================================================
-// Monteur (Handy): Liste → Neue Anforderung (Schritt 1–4) → Detail
+// Monteur (Handy, Hochformat) – nach der Vorlage
+//   »Montage: Anfordern in vier Schritten, Status immer sichtbar«
+//   1 Meine Anforderungen → 2 Projekt → 3 Artikel und Menge → 4 Foto
+//   → 5 Prüfen und senden → 6 Detail (Verlauf, Fehlteile nachfordern)
+// Persona Markus Brenner: Handschuhe, Lesebrille, oft kein Empfang →
+// große Tippflächen (≥ 72 dp), große Schrift, alles erst lokal speichern.
 // =====================================================================
 
 public class MonteurListeSeite : ContentPage
 {
     private readonly VerticalStackLayout _liste = new() { Spacing = 0 };
-    private readonly Label _stand = Klein("");
-    private readonly Label _netz = new() { BackgroundColor = Gelb, Padding = 10, FontSize = 16, IsVisible = false, Text = "Offline – Anforderungen werden gesendet, sobald wieder Netz da ist." };
+    private readonly Label _stand = L("", 16, Grau);
+    private readonly Label _netz = new() { BackgroundColor = Gelb, Padding = 12, FontSize = 17, IsVisible = false, Text = "Kein Netz – neue Anforderungen gehen raus, sobald wieder Empfang da ist." };
     private readonly RefreshView _refresh;
     private IDispatcherTimer? _timer;
 
     public MonteurListeSeite()
     {
-        BackgroundColor = Hinter;
+        BackgroundColor = Colors.White;
+        Title = "Meine Anforderungen";
         if (App.Wandmodus)
         {
-            // Wandhandy: Name im Titel, Abmelden immer sichtbar, keine Einstellungen (nur Admin über die Profilseite)
-            Title = $"Anforderungen – {App.Ich?.Name}";
+            // Wandtablet: Name im Titel, Abmelden immer sichtbar, keine Einstellungen (nur Admin über die Profilseite)
+            Title = $"Meine Anforderungen – {App.Ich?.Name}";
             ToolbarItems.Add(new ToolbarItem("Abmelden", null, () => LagerSitzung.Abmelden()));
         }
         else
         {
-            Title = "Meine Anforderungen";
-            ToolbarItems.Add(new ToolbarItem("PIN fürs Wandhandy", null, async () => await Navigation.PushAsync(new KontoSeite()), ToolbarItemOrder.Secondary));
             ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
             ToolbarItems.Add(new ToolbarItem("Abmelden", null, async () =>
             {
@@ -39,19 +44,19 @@ public class MonteurListeSeite : ContentPage
             }, ToolbarItemOrder.Secondary));
         }
 
-        _refresh = new RefreshView { Content = new ScrollView { Content = new VerticalStackLayout { Padding = new(14, 10), Children = { _netz, _stand, _liste } } } };
+        _refresh = new RefreshView { Content = new ScrollView { Content = new VerticalStackLayout { Padding = new(18, 14), Children = { _netz, _liste, _stand } } } };
         _refresh.Refreshing += async (_, _) => { await LadenAsync(); _refresh.IsRefreshing = false; };
 
-        // Hauptaktion unten, wo der Daumen sie trifft (A2 Kap. 5.1)
-        var neu = Haupt("＋  Neue Anforderung", async () => await Navigation.PushAsync(new NeuSeite()));
-        neu.Margin = new(14, 8, 14, 14);
+        // Hauptaktion unten, wo der Daumen sie trifft (Vorlage a)
+        var neu = Gross("＋ Neue Anforderung", async () => await Navigation.PushAsync(new NeuSeite()));
+        neu.Margin = new(18, 8, 18, 18);
         var g = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
         g.Add(_refresh, 0, 0);
         g.Add(neu, 0, 1);
         Content = g;
     }
 
-    // Nur die sichtbare Seite hört zu – am Wandhandy entstehen pro Anmeldung neue Seiten
+    // Nur die sichtbare Seite hört zu – am Wandtablet entstehen pro Anmeldung neue Seiten
     private void SyncGeaendert() => MainThread.BeginInvokeOnMainThread(async () => await ZeichnenAsync());
     private void SyncAngekommen(uint nr) => MainThread.BeginInvokeOnMainThread(() =>
     {
@@ -78,7 +83,7 @@ public class MonteurListeSeite : ContentPage
             _timer.Tick += async (_, _) => await LadenAsync();
         }
         _timer.Start();
-        // Token regelmäßig erneuern (liest die AD-Gruppen neu) – PIN-Sitzungen am Wandhandy werden nicht erneuert
+        // Token regelmäßig erneuern (liest die AD-Gruppen neu) – PIN-Sitzungen am Wandtablet werden nicht erneuert
         if (!App.Wandmodus && Preferences.Default.Get("tokenAblauf", DateTime.MaxValue) < DateTime.UtcNow.AddHours(6))
         {
             try { await App.AnmeldungSpeichernAsync(await App.Api.ErneuernAsync()); } catch (ApiFehler f) when (f.Status == 401) { await App.AbmeldenAsync(); } catch { }
@@ -116,56 +121,74 @@ public class MonteurListeSeite : ContentPage
         var (liste, stand) = await App.Speicher.StandAsync<List<AnforderungKurz>>(ListeSchluessel);
         var ausgang = await App.Speicher.AusgangAsync(App.Ich.Id);
         _liste.Children.Clear();
-        _stand.Text = stand is null ? "Noch kein Stand vom Server." : $"Stand {stand:HH:mm} Uhr – zum Aktualisieren nach unten ziehen";
+        _stand.Text = stand is null ? "Noch kein Stand vom Server." : $"Stand {stand:HH:mm} Uhr · zum Aktualisieren nach unten ziehen";
 
+        // Noch nicht angekommen: gelber Punkt »Wartet auf Netz« (Vorlage a, Nr. 1047)
         foreach (var e in ausgang)
         {
             var (text, farbe) = e.Zustand switch
             {
-                "SENDET" => ("⟳ Wird gesendet …", Blau),
-                "FOTOS" => ("⟳ Fotos werden gesendet …", Blau),
-                "ANGEKOMMEN" => ("✓ Im Büro angekommen", Gruen),
-                _ => ("⏳ Noch nicht gesendet – wartet auf Netz", Color.FromArgb("#8A5A00")),
+                "SENDET" => ("Wird gesendet …", Akzent),
+                "FOTOS" => ("Fotos werden gesendet …", Akzent),
+                "ANGEKOMMEN" => ("Im Büro angekommen", Gruen),
+                _ => ("Wartet auf Netz", Orange),
             };
-            var inhalt = new VerticalStackLayout { Spacing = 4, Children = { L(e.Kurztext, fett: true), L(text, 17, farbe, true), Klein($"Erfasst {e.ErstelltAm:dd.MM. HH:mm}") } };
-            if (e.LetzterFehler is not null) inhalt.Add(L(e.LetzterFehler, 16, Rot));
-            _liste.Add(Karte(inhalt, farbe));
+            var punkt = new Ellipse { Fill = farbe, WidthRequest = 22, HeightRequest = 22, VerticalOptions = LayoutOptions.Center };
+            var zeile = new HorizontalStackLayout { Spacing = 14, Children = { punkt, L(text, 20) } };
+            var inhalt = new VerticalStackLayout { Spacing = 8, Children = { L($"{(e.Nr is { } n ? $"Nr. {n}" : "Neu")} · {e.Ort ?? "Baustelle offen"}", 22, fett: true) } };
+            if (!string.IsNullOrEmpty(e.Artikeltext)) inhalt.Add(L(e.Artikeltext, 19, Grau));
+            inhalt.Add(zeile);
+            if (e.LetzterFehler is not null) inhalt.Add(L(e.LetzterFehler, 17, Rot));
+            _liste.Add(Kachel(inhalt));
         }
 
         if (liste is null || liste.Count == 0)
         {
-            if (ausgang.Count == 0) _liste.Add(L("Noch keine Anforderungen. Mit »Neue Anforderung« geht es los.", farbe: Grau));
+            if (ausgang.Count == 0) _liste.Add(L("Noch keine Anforderungen. Mit »Neue Anforderung« geht es los.", 19, Grau));
             return;
         }
         foreach (var a in liste.Where(a => ausgang.All(x => x.Id != a.Id.ToString())))
+            _liste.Add(KarteFuer(a));
+    }
+
+    private View KarteFuer(AnforderungKurz a)
+    {
+        var ort = a.Projekt?.BaustelleOrt ?? "Baustelle offen";
+        var artikel = string.Join(", ", (a.Artikel ?? new()).Where(x => !string.IsNullOrEmpty(x)).Take(3)) + (a.Positionen > 3 ? " …" : "");
+        var k = new VerticalStackLayout { Spacing = 8, Children = { L($"Nr. {a.Nr} · {ort}{(a.Dringlichkeit == "EILIG" ? "  ⚡" : "")}", 22, fett: true) } };
+        if (artikel.Length > 0) k.Add(L(artikel, 19, Grau));
+
+        var (statusText, farbe) = a.Status switch
         {
-            var k = new VerticalStackLayout
-            {
-                Spacing = 4,
-                Children =
-                {
-                    new HorizontalStackLayout { Spacing = 10, Children = { L($"Nr. {a.Nr}", fett: true), StatusChip(a.Status) } },
-                    L(a.Projekt is null ? "Projekt: ordnet das Büro zu" : $"{a.Projekt.ProjektNr} · {a.Projekt.BaustelleOrt}", 17),
-                    Klein($"{a.Positionen} Position(en) · bis {Datum(a.BenoetigtBis)}{(a.Dringlichkeit == "EILIG" ? " · ⚡ eilig" : "")}"),
-                },
-            };
-            if (a.Status == "RUECKFRAGE") k.Add(L("? Das Büro hat eine Rückfrage – bitte antippen", 17, Color.FromArgb("#8A5A00"), true));
-            var karte = Karte(k, a.Status == "RUECKFRAGE" ? Color.FromArgb("#8A5A00") : null);
-            karte.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new DetailSeite(a.Id))) });
-            SemanticProperties.SetDescription(karte, $"Anforderung {a.Nr}, Status {Status[a.Status].Text}");
-            _liste.Add(karte);
-        }
+            "RUECKFRAGE" => ("? Rückfrage vom Büro – bitte antippen", Color.FromArgb("#8A5A00")),
+            "ABGELEHNT" => ("✕ Abgelehnt", Rot),
+            "STORNIERT" => ("⊘ Storniert", Grau),
+            "FREIGEGEBEN" when a.UebernommenVon is not null => ("Freigegeben · im Lager in Arbeit", Text),
+            _ => (Status.TryGetValue(a.Status, out var s) ? s.Text : a.Status, Text),
+        };
+        if (Stufe(a.Status) > 0) k.Add(Balken(Stufe(a.Status), 5));
+        k.Add(L(statusText, 20, farbe, true));
+        if (a.Ueberfaellig) k.Add(L($"⚠ benötigt bis {Datum(a.BenoetigtBis)}", 17, Rot));
+
+        var karte = Kachel(k, a.Status == "RUECKFRAGE" ? Color.FromArgb("#8A5A00") : null);
+        karte.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new DetailSeite(a.Id))) });
+        SemanticProperties.SetDescription(karte, $"Anforderung {a.Nr}, {ort}, Status {statusText}");
+        return karte;
     }
 }
 
+/// <summary>Vorbelegung für »Fehlteile nachfordern«: gleiche Baustelle, fehlende Mengen.</summary>
+public record Nachforderung(uint? ProjektId, uint BezugNr, List<(uint? ArtikelId, string Text, string Einheit, decimal Menge)> Positionen);
+
 // ---------------------------------------------------------------------
-// Neue Anforderung: Assistent Schritt 1–4 (A2 Kap. 5, UA1: max. 4 Bildschirme)
+// Neue Anforderung: Schritt 1–4 (Vorlage b)
 // ---------------------------------------------------------------------
 public class NeuSeite : ContentPage
 {
     private class Pos { public uint? ArtikelId; public string Text = ""; public string Einheit = ""; public decimal Menge = 1; }
     private class FotoLokal { public Guid Id; public string Pfad = ""; public string Sha = ""; public DateTime Zeit; }
 
+    private static readonly string[] Schritte = { "Projekt", "Artikel", "Foto", "Prüfen und senden" };
     private int _schritt = 1;
     private ProjektCache? _projekt;
     private bool _projektGewaehlt;
@@ -175,25 +198,36 @@ public class NeuSeite : ContentPage
     private DateTime _bis = DateTime.Today.AddDays(1);
     private string _bemerkung = "";
     private readonly Guid _id = Guid.NewGuid();   // UUID entsteht schon offline (Idempotenz)
+    private readonly Nachforderung? _vorlage;
 
     private readonly ContentView _bereich = new();
-    private readonly Label _fortschritt = new() { FontSize = 16, TextColor = Colors.White, BackgroundColor = Blau, Padding = new(14, 6) };
-    private readonly Label _fehler = L("", 17, Rot);
+    private readonly Label _schrittText = L("", 19, Grau);
+    private readonly ContentView _balken = new();
+    private readonly Label _fehler = L("", 18, Rot);
     private readonly Button _weiter, _zurueck;
     private List<ArtikelCache> _artikel = new();
 
-    public NeuSeite()
+    private string ProjektSchluessel => $"letztesProjekt-{App.Ich?.Id}";
+
+    public NeuSeite(Nachforderung? vorlage = null)
     {
-        Title = "Neue Anforderung";
-        BackgroundColor = Hinter;
-        _zurueck = Knopf("‹ Zurück", async () => { if (_schritt > 1) { _schritt--; await ZeigenAsync(); } else await Navigation.PopAsync(); });
-        _weiter = Haupt("Weiter ›", WeiterAsync);
-        var unten = new Grid { ColumnDefinitions = { new(GridLength.Star), new(new GridLength(2, GridUnitType.Star)) }, ColumnSpacing = 10, Padding = new(14, 6, 14, 14) };
+        _vorlage = vorlage;
+        Title = vorlage is null ? "Neue Anforderung" : $"Fehlteile zu Nr. {vorlage.BezugNr}";
+        BackgroundColor = Colors.White;
+        if (vorlage is not null)
+        {
+            _bemerkung = $"Fehlteile zu Nr. {vorlage.BezugNr}";
+            foreach (var p in vorlage.Positionen) _pos.Add(new Pos { ArtikelId = p.ArtikelId, Text = p.Text, Einheit = p.Einheit, Menge = p.Menge });
+        }
+        _zurueck = Rahmen("Zurück", async () => { if (_schritt > 1) { _schritt--; await ZeigenAsync(); } else await Navigation.PopAsync(); });
+        _weiter = Gross("Weiter", WeiterAsync);
+        var unten = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 14, Padding = new(18, 8, 18, 18) };
         unten.Add(_zurueck, 0, 0); unten.Add(_weiter, 1, 0);
+        var kopf = new VerticalStackLayout { Padding = new(18, 12, 18, 4), Children = { _schrittText, _balken } };
         var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) } };
-        g.Add(_fortschritt, 0, 0);
+        g.Add(kopf, 0, 0);
         g.Add(new ScrollView { Content = _bereich }, 0, 1);
-        g.Add(new ContentView { Content = _fehler, Padding = new(14, 0) }, 0, 2);
+        g.Add(new ContentView { Content = _fehler, Padding = new(18, 0) }, 0, 2);
         g.Add(unten, 0, 3);
         Content = g;
     }
@@ -201,21 +235,24 @@ public class NeuSeite : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (_artikel.Count == 0)
-        {
-            await App.Sync.StammdatenAsync();
-            _artikel = await App.Speicher.ArtikelAsync();
-            await ZeigenAsync();
-        }
+        if (_artikel.Count > 0) return;
+        await App.Sync.StammdatenAsync();
+        _artikel = await App.Speicher.ArtikelAsync();
+        // Baustelle vorbelegen (Vorlage: »Projekt wählen – Baustelle vorbelegt«)
+        var projekte = await App.Speicher.ProjekteAsync();
+        var vorId = _vorlage?.ProjektId ?? (Preferences.Default.ContainsKey(ProjektSchluessel) ? (uint?)Preferences.Default.Get(ProjektSchluessel, 0) : null);
+        if (vorId is { } id && projekte.FirstOrDefault(p => p.Id == id) is { } vp) { _projekt = vp; _projektGewaehlt = true; }
+        if (_vorlage is not null) _schritt = 2;   // Nachforderung: Baustelle steht fest, gleich zu den Artikeln
+        await ZeigenAsync();
     }
 
     private async Task WeiterAsync()
     {
         _fehler.Text = "";
         // Pflichtfelder vor dem Weitergehen prüfen (UA11)
-        if (_schritt == 1 && !_projektGewaehlt) { _fehler.Text = "Bitte ein Projekt wählen oder »Weiß ich nicht«."; return; }
-        if (_schritt == 2 && _pos.Count == 0) { _fehler.Text = "Bitte mindestens einen Artikel hinzufügen."; return; }
-        if (_schritt == 3 && _fotos.Count == 0) { _fehler.Text = "Mindestens ein Foto ist Pflicht (UA3)."; return; }
+        if (_schritt == 1 && !_projektGewaehlt) { _fehler.Text = "Bitte eine Baustelle wählen oder »Weiß ich nicht«."; return; }
+        if (_schritt == 2 && _pos.Count == 0) { _fehler.Text = "Bitte mindestens einen Artikel mit ＋ hinzufügen."; return; }
+        if (_schritt == 3 && _fotos.Count == 0) { _fehler.Text = "Mindestens ein Foto ist Pflicht."; return; }
         if (_schritt == 4) { await SendenAsync(); return; }
         _schritt++;
         await ZeigenAsync();
@@ -223,84 +260,134 @@ public class NeuSeite : ContentPage
 
     private async Task ZeigenAsync()
     {
-        _fortschritt.Text = $"Schritt {_schritt} von 4 · " + _schritt switch { 1 => "Projekt", 2 => "Artikel und Menge", 3 => "Foto", _ => "Prüfen und senden" };
-        _weiter.Text = _schritt == 4 ? "✓ Senden" : "Weiter ›";
-        _zurueck.Text = _schritt == 1 ? "Abbrechen" : "‹ Zurück";
+        _schrittText.Text = $"Schritt {_schritt} von 4: {Schritte[_schritt - 1]}";
+        _balken.Content = Balken(_schritt, 4);
+        _weiter.Text = _schritt == 4 ? "✓ Senden" : "Weiter";
+        _zurueck.Text = _schritt == 1 ? "Abbrechen" : "Zurück";
         _bereich.Content = _schritt switch { 1 => await ProjektAnsicht(), 2 => ArtikelAnsicht(), 3 => FotoAnsicht(), _ => Zusammenfassung() };
     }
 
-    // ---- Schritt 1: Projekt ----
+    // ---- Schritt 1: Projekt (Baustelle vorbelegt) ----
     private async Task<View> ProjektAnsicht()
     {
-        var v = new VerticalStackLayout { Padding = 14, Spacing = 8, Children = { L("Für welche Baustelle?", fett: true) } };
+        var v = new VerticalStackLayout { Padding = new(18, 10), Spacing = 0, Children = { L("Für welche Baustelle?", 20, fett: true), new BoxView { HeightRequest = 10, Color = Colors.Transparent } } };
         foreach (var p in await App.Speicher.ProjekteAsync())
         {
             var gewaehlt = _projektGewaehlt && _projekt?.Id == p.Id;
-            v.Add(Knopf($"{(gewaehlt ? "✓ " : "")}{p.ProjektNr} · {p.BaustelleOrt}\n{p.Bezeichnung}", async () =>
+            var karte = Kachel(new VerticalStackLayout
             {
-                _projekt = p; _projektGewaehlt = true; _schritt = 2; await ZeigenAsync();
-            }, gewaehlt ? Blau : null));
+                Spacing = 4,
+                Children = { L($"{(gewaehlt ? "✓ " : "")}{p.BaustelleOrt}", 22, fett: true), L($"{p.ProjektNr} · {p.Bezeichnung}", 18, Grau) },
+            }, gewaehlt ? Akzent : null);
+            if (gewaehlt) karte.BackgroundColor = AkzentHell;
+            karte.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => { Aktivitaet?.Invoke(); _projekt = p; _projektGewaehlt = true; await ZeigenAsync(); }) });
+            v.Add(karte);
         }
-        v.Add(Knopf((_projektGewaehlt && _projekt is null ? "✓ " : "") + "Weiß ich nicht – Büro ordnet zu", async () =>
-        {
-            _projekt = null; _projektGewaehlt = true; _schritt = 2; await ZeigenAsync();
-        }));
+        var unbekannt = _projektGewaehlt && _projekt is null;
+        var weissNicht = Kachel(L((unbekannt ? "✓ " : "") + "Weiß ich nicht – Büro ordnet zu", 20), unbekannt ? Akzent : null);
+        if (unbekannt) weissNicht.BackgroundColor = AkzentHell;
+        weissNicht.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => { Aktivitaet?.Invoke(); _projekt = null; _projektGewaehlt = true; await ZeigenAsync(); }) });
+        v.Add(weissNicht);
         return v;
     }
 
-    // ---- Schritt 2: Artikel (Suche ab 2 Buchstaben, zuletzt verwendete oben – UA2) ----
+    // ---- Schritt 2: Artikel (Suche, zuletzt verwendet, − Menge +) ----
     private View ArtikelAnsicht()
     {
-        var treffer = new VerticalStackLayout { Spacing = 6 };
-        var positionen = new VerticalStackLayout { Spacing = 6 };
-        var suche = new SearchBar { Placeholder = "Artikel suchen (ab 2 Buchstaben)", FontSize = 18 };
+        var treffer = new VerticalStackLayout { Spacing = 0 };
+        var karten = new VerticalStackLayout { Spacing = 0 };
+        var suche = new SearchBar { Placeholder = "Artikel suchen …", FontSize = 20, HeightRequest = 64 };
+        var sucheRahmen = new Border { Content = suche, Stroke = Rand, StrokeThickness = 1.5, StrokeShape = new RoundRectangle { CornerRadius = 14 }, Padding = new(6, 2), Margin = new(0, 0, 0, 14) };
 
-        void TrefferZeigen()
+        void Neuzeichnen()
         {
             treffer.Children.Clear();
+            karten.Children.Clear();
             var s = suche.Text?.Trim() ?? "";
-            IEnumerable<ArtikelCache> liste = s.Length >= 2
-                ? _artikel.Where(a => a.Bezeichnung.Contains(s, StringComparison.OrdinalIgnoreCase) || a.ArtikelNr.Contains(s, StringComparison.OrdinalIgnoreCase)).Take(15)
-                : _artikel.Where(a => a.ZuletztVerwendet != null).OrderByDescending(a => a.ZuletztVerwendet).Take(10);
-            if (s.Length < 2 && !liste.Any()) { treffer.Add(Klein("Tippen Sie mindestens 2 Buchstaben.")); return; }
-            if (s.Length < 2) treffer.Add(Klein("Zuletzt verwendet:"));
-            foreach (var a in liste)
-                treffer.Add(Knopf($"＋ {a.Bezeichnung}  ({a.Einheit})", () =>
-                {
-                    var vorhanden = _pos.FirstOrDefault(p => p.ArtikelId == a.Id);
-                    if (vorhanden is not null) vorhanden.Menge++; else _pos.Add(new Pos { ArtikelId = a.Id, Text = a.Bezeichnung, Einheit = a.Einheit });
-                    suche.Text = ""; PositionenZeigen(); Rueckmeldung(); return Task.CompletedTask;
-                }));
             if (s.Length >= 2)
-                treffer.Add(Knopf($"Nicht in der Liste: »{s}« als Freitext", () =>
-                {
-                    _pos.Add(new Pos { Text = s.Length > 200 ? s[..200] : s }); suche.Text = ""; PositionenZeigen(); return Task.CompletedTask;
-                }));
-        }
-
-        void PositionenZeigen()
-        {
-            positionen.Children.Clear();
-            if (_pos.Count == 0) { positionen.Add(Klein("Noch keine Artikel.")); return; }
-            foreach (var p in _pos.ToList())
             {
-                var menge = L($"{Menge(p.Menge)} {p.Einheit}", 20, fett: true);
-                menge.VerticalOptions = LayoutOptions.Center; menge.MinimumWidthRequest = 80; menge.HorizontalTextAlignment = TextAlignment.Center;
-                // Plus/Minus statt Tastatur (Handschuhe)
-                var minus = Knopf("−", () => { if (p.Menge > 1) p.Menge--; else _pos.Remove(p); PositionenZeigen(); return Task.CompletedTask; });
-                var plus = Knopf("＋", () => { p.Menge++; PositionenZeigen(); return Task.CompletedTask; });
-                minus.WidthRequest = plus.WidthRequest = 64;
-                SemanticProperties.SetDescription(minus, "Menge verringern"); SemanticProperties.SetDescription(plus, "Menge erhöhen");
-                var g = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
-                g.Add(L(p.Text + (p.ArtikelId is null ? " (Freitext)" : "")), 0, 0); g.Add(minus, 1, 0); g.Add(menge, 2, 0); g.Add(plus, 3, 0);
-                positionen.Add(Karte(g));
+                foreach (var a in _artikel.Where(a => a.Bezeichnung.Contains(s, StringComparison.OrdinalIgnoreCase) || a.ArtikelNr.Contains(s, StringComparison.OrdinalIgnoreCase)).Take(12))
+                {
+                    var k = Kachel(new Grid
+                    {
+                        ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) },
+                        Children = { L(a.Bezeichnung, 20), },
+                    });
+                    ((Grid)k.Content!).Add(L("＋", 28, Akzent, true), 1, 0);
+                    k.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => { Aktivitaet?.Invoke(); Hinzu(a.Id, a.Bezeichnung, a.Einheit); suche.Text = ""; Rueckmeldung(); }) });
+                    treffer.Add(k);
+                }
+                var frei = Kachel(L($"Nicht in der Liste: »{s}« als Freitext übernehmen", 18, Akzent));
+                frei.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => { _pos.Add(new Pos { Text = s.Length > 200 ? s[..200] : s, Einheit = "" }); suche.Text = ""; }) });
+                treffer.Add(frei);
+                return;
             }
+
+            // Ausgewählt (z. B. Freitext oder Suche) – dann »Zuletzt verwendet« mit Menge 0
+            var zuletzt = _artikel.Where(a => a.ZuletztVerwendet != null).OrderByDescending(a => a.ZuletztVerwendet).Take(8).ToList();
+            var ausgewaehlt = _pos.Where(p => p.ArtikelId is null || zuletzt.All(z => z.Id != p.ArtikelId)).ToList();
+            if (ausgewaehlt.Count > 0)
+            {
+                karten.Add(L("Ausgewählt", 19, Grau, true));
+                foreach (var p in ausgewaehlt) karten.Add(MengenKarte(p.Text, p.Einheit, p.Menge, d => Aendern(p, d)));
+            }
+            if (zuletzt.Count > 0)
+            {
+                karten.Add(L("Zuletzt verwendet", 19, Grau, true));
+                foreach (var a in zuletzt)
+                {
+                    var p = _pos.FirstOrDefault(x => x.ArtikelId == a.Id);
+                    karten.Add(MengenKarte(a.Bezeichnung, a.Einheit, p?.Menge ?? 0, d =>
+                    {
+                        var x = _pos.FirstOrDefault(y => y.ArtikelId == a.Id);
+                        if (x is null && d > 0) { Hinzu(a.Id, a.Bezeichnung, a.Einheit); return; }
+                        if (x is not null) Aendern(x, d);
+                    }));
+                }
+            }
+            if (ausgewaehlt.Count == 0 && zuletzt.Count == 0)
+                karten.Add(L(_artikel.Count == 0 ? "Artikelliste noch nicht geladen (kein Netz). Freitext über die Suche ist möglich." : "Oben suchen (ab 2 Buchstaben) und mit ＋ hinzufügen.", 18, Grau));
         }
 
-        suche.TextChanged += (_, _) => { Aktivitaet?.Invoke(); TrefferZeigen(); };
-        TrefferZeigen(); PositionenZeigen();
-        if (_artikel.Count == 0) treffer.Add(L("Artikelliste noch nicht geladen (kein Netz). Freitext ist möglich.", 16, Rot));
-        return new VerticalStackLayout { Padding = 14, Spacing = 8, Children = { L("Ihre Positionen", fett: true), positionen, suche, treffer } };
+        void Hinzu(uint id, string text, string einheit)
+        {
+            var x = _pos.FirstOrDefault(p => p.ArtikelId == id);
+            if (x is not null) x.Menge++; else _pos.Add(new Pos { ArtikelId = id, Text = text, Einheit = einheit });
+            Neuzeichnen();
+        }
+        void Aendern(Pos p, int d)
+        {
+            p.Menge += d;
+            if (p.Menge <= 0) _pos.Remove(p);
+            Rueckmeldung();
+            Neuzeichnen();
+        }
+
+        suche.TextChanged += (_, _) => { Aktivitaet?.Invoke(); Neuzeichnen(); };
+        Neuzeichnen();
+        return new VerticalStackLayout { Padding = new(18, 10), Spacing = 0, Children = { sucheRahmen, treffer, karten } };
+    }
+
+    /// <summary>Karte »OSB-Platte 18 mm  [–] 12 [+] Stk« – Tasten groß genug für Handschuhe.</summary>
+    private static View MengenKarte(string text, string einheit, decimal menge, Action<int> aendern)
+    {
+        Button Taste(string t, int d, string beschreibung)
+        {
+            var b = new Button
+            {
+                Text = t, FontSize = 30, WidthRequest = 96, HeightRequest = 80, CornerRadius = 14,
+                BackgroundColor = Colors.White, TextColor = Text, BorderColor = Rand, BorderWidth = 2, Padding = 0,
+                IsEnabled = d > 0 || menge > 0,
+            };
+            b.Clicked += (_, _) => { Aktivitaet?.Invoke(); aendern(d); };
+            SemanticProperties.SetDescription(b, beschreibung);
+            return b;
+        }
+        var zahl = L(Menge(menge), 30, fett: true);
+        zahl.HorizontalTextAlignment = TextAlignment.Center; zahl.VerticalOptions = LayoutOptions.Center; zahl.WidthRequest = 72;
+        var einh = L(einheit, 20, Grau); einh.VerticalOptions = LayoutOptions.Center;
+        var zeile = new HorizontalStackLayout { Spacing = 14, Children = { Taste("–", -1, $"{text}: weniger"), zahl, Taste("+", +1, $"{text}: mehr"), einh } };
+        return Kachel(new VerticalStackLayout { Spacing = 12, Children = { L(text, 21), zeile } }, menge > 0 ? Akzent : null);
     }
 
     // ---- Schritt 3: Foto (Kamera öffnet direkt, mindestens 1 Foto) ----
@@ -310,20 +397,20 @@ public class NeuSeite : ContentPage
         foreach (var f in _fotos)
         {
             var img = new Image { Source = ImageSource.FromFile(f.Pfad), WidthRequest = 150, HeightRequest = 112, Aspect = Aspect.AspectFill, Margin = 4 };
-            var weg = new Button { Text = "✕", BackgroundColor = Rot, TextColor = Colors.White, WidthRequest = 48, HeightRequest = 48, CornerRadius = 24, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start };
+            var weg = new Button { Text = "✕", BackgroundColor = Rot, TextColor = Colors.White, WidthRequest = 52, HeightRequest = 52, CornerRadius = 26, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start };
             weg.Clicked += async (_, _) => { _fotos.Remove(f); try { File.Delete(f.Pfad); } catch { } await ZeigenAsync(); };
             SemanticProperties.SetDescription(weg, "Foto entfernen");
             bilder.Add(new Grid { Children = { img, weg } });
         }
         return new VerticalStackLayout
         {
-            Padding = 14, Spacing = 10,
+            Padding = new(18, 10), Spacing = 14,
             Children =
             {
-                L("Foto der Einbausituation – vermeidet Missverständnisse.", fett: true),
-                Haupt("📷  Foto aufnehmen", FotoAufnehmenAsync),
+                L("Foto der Einbausituation – so kommt das Richtige.", 20, fett: true),
+                Gross("📷  Foto aufnehmen", FotoAufnehmenAsync),
                 bilder,
-                Klein($"{_fotos.Count} Foto(s). Fotos werden auf höchstens ca. 2 MB verkleinert."),
+                L($"{_fotos.Count} Foto(s)", 18, Grau),
             },
         };
     }
@@ -333,13 +420,13 @@ public class NeuSeite : ContentPage
         if (!MediaPicker.Default.IsCaptureSupported) { _fehler.Text = "Dieses Gerät hat keine Kamera."; return; }
         if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted) { _fehler.Text = "Ohne Kamera-Berechtigung kein Foto. Bitte in den Android-Einstellungen erlauben."; return; }
         FileResult? foto;
-        LagerSitzung.Extern = true;   // Zeit in der Kamera zählt nicht als Leerlauf (Wandhandy)
+        LagerSitzung.Extern = true;   // Zeit in der Kamera zählt nicht als Leerlauf (Wandtablet)
         try { foto = await MediaPicker.Default.CapturePhotoAsync(); }
         finally { LagerSitzung.Extern = false; Aktivitaet?.Invoke(); }
         if (foto is null) return;
 
         var id = Guid.NewGuid();
-        var ziel = Path.Combine(Speicher.FotoOrdner, id + ".jpg");
+        var ziel = System.IO.Path.Combine(Speicher.FotoOrdner, id + ".jpg");
         await using (var quelle = await foto.OpenReadAsync())
         {
             var bild = PlatformImage.FromStream(quelle);
@@ -353,31 +440,32 @@ public class NeuSeite : ContentPage
         await ZeigenAsync();
     }
 
-    // ---- Schritt 4: Zusammenfassung ----
+    // ---- Schritt 4: Prüfen und senden ----
     private View Zusammenfassung()
     {
-        var eilig = new Switch { IsToggled = _eilig, OnColor = Rot };
+        var eilig = new Switch { IsToggled = _eilig, OnColor = Rot, Scale = 1.3 };
         eilig.Toggled += (_, e) => _eilig = e.Value;
-        var bis = new DatePicker { Date = _bis, MinimumDate = DateTime.Today, FontSize = 18, Format = "dd.MM.yyyy" };
+        var bis = new DatePicker { Date = _bis, MinimumDate = DateTime.Today, FontSize = 20, Format = "dd.MM.yyyy" };
         bis.DateSelected += (_, e) => _bis = e.NewDate ?? _bis;
-        var bem = new Editor { Text = _bemerkung, Placeholder = "z. B. Anlieferung an den Hintereingang", FontSize = 18, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 500 };
+        var bem = new Editor { Text = _bemerkung, Placeholder = "z. B. Anlieferung an den Hintereingang", FontSize = 19, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 500 };
         bem.TextChanged += (_, e) => { Aktivitaet?.Invoke(); _bemerkung = e.NewTextValue; };
 
-        var liste = new VerticalStackLayout { Spacing = 2 };
-        foreach (var p in _pos) liste.Add(L($"• {Menge(p.Menge)} {p.Einheit} {p.Text}"));
+        var liste = new VerticalStackLayout { Spacing = 4 };
+        foreach (var p in _pos) liste.Add(L($"{Menge(p.Menge)} × {p.Text}", 20));
         return new VerticalStackLayout
         {
-            Padding = 14, Spacing = 10,
+            Padding = new(18, 10), Spacing = 10,
             Children =
             {
-                Karte(new VerticalStackLayout { Spacing = 4, Children =
+                Kachel(new VerticalStackLayout { Spacing = 6, Children =
                 {
-                    L(_projekt is null ? "Projekt: ordnet das Büro zu" : $"{_projekt.ProjektNr} · {_projekt.BaustelleOrt}", fett: true),
-                    liste, Klein($"{_fotos.Count} Foto(s)"),
+                    L(_projekt is null ? "Baustelle: ordnet das Büro zu" : $"{_projekt.BaustelleOrt} · {_projekt.ProjektNr}", 21, fett: true),
+                    liste, L($"{_fotos.Count} Foto(s)", 18, Grau),
                 } }),
-                L("Benötigt bis", 16, Grau), bis,
-                new HorizontalStackLayout { Spacing = 10, Children = { eilig, L("⚡ Eilig (wird zuerst gepackt)") } },
-                L("Bemerkung (freiwillig)", 16, Grau), bem,
+                L("Benötigt bis", 17, Grau), bis,
+                new HorizontalStackLayout { Spacing = 14, Children = { eilig, L("⚡ Eilig (wird zuerst gepackt)", 20) } },
+                L("Bemerkung (freiwillig)", 17, Grau), bem,
+                L("Ohne Netz wartet die Anforderung auf dem Handy und geht automatisch raus.", 17, Grau),
             },
         };
     }
@@ -389,13 +477,19 @@ public class NeuSeite : ContentPage
             string.IsNullOrWhiteSpace(_bemerkung) ? null : _bemerkung.Trim(), DateTime.Now,
             _pos.Select(p => new PositionSenden(p.ArtikelId, p.ArtikelId is null ? p.Text : null, p.Menge)).ToList());
         var kurz = $"{(_projekt is null ? "ohne Projekt" : _projekt.ProjektNr + " " + _projekt.BaustelleOrt)} · {_pos.Count} Position(en)";
-        await App.Speicher.SpeichernAsync(new AusgangEintrag { Id = _id.ToString(), Json = JsonSerializer.Serialize(daten, ApiClient.Json), ErstelltAm = DateTime.Now, Kurztext = kurz, BenutzerId = App.Ich?.Id });
+        var artikeltext = string.Join(", ", _pos.Take(3).Select(p => p.Text)) + (_pos.Count > 3 ? " …" : "");
+        await App.Speicher.SpeichernAsync(new AusgangEintrag
+        {
+            Id = _id.ToString(), Json = JsonSerializer.Serialize(daten, ApiClient.Json), ErstelltAm = DateTime.Now, Kurztext = kurz,
+            BenutzerId = App.Ich?.Id, Ort = _projekt?.BaustelleOrt, Artikeltext = artikeltext,
+        });
         foreach (var f in _fotos)
             await App.Speicher.SpeichernAsync(new AusgangFoto { Id = f.Id.ToString(), AnforderungId = _id.ToString(), Pfad = f.Pfad, Sha256 = f.Sha, AufgenommenAm = f.Zeit });
         foreach (var p in _pos.Where(p => p.ArtikelId is not null)) await App.Speicher.ArtikelVerwendetAsync(p.ArtikelId!.Value);
+        if (_projekt is not null) Preferences.Default.Set(ProjektSchluessel, _projekt.Id);
 
         Rueckmeldung();
-        await Navigation.PopAsync();
+        await Navigation.PopToRootAsync();
         _ = App.Sync.SendenAsync();
     }
 
@@ -408,18 +502,19 @@ public class NeuSeite : ContentPage
 }
 
 // ---------------------------------------------------------------------
-// Detail: Statusleiste, Positionen, Rückfrage beantworten, stornieren
+// Detail mit Verlauf (Vorlage c): Status mit Uhrzeit, Positionen, Foto,
+// »Fehlteile nachfordern«, Rückfrage beantworten, stornieren
 // ---------------------------------------------------------------------
 public class DetailSeite : ContentPage
 {
     private readonly Guid _id;
-    private readonly VerticalStackLayout _inhalt = new() { Padding = 14, Spacing = 8 };
+    private readonly VerticalStackLayout _inhalt = new() { Padding = new(18, 12), Spacing = 10 };
 
     public DetailSeite(Guid id)
     {
         _id = id;
         Title = "Anforderung";
-        BackgroundColor = Hinter;
+        BackgroundColor = Colors.White;
         Content = new RefreshView { Content = new ScrollView { Content = _inhalt }, Command = new Command(async () => { await LadenAsync(); ((RefreshView)Content).IsRefreshing = false; }) };
     }
 
@@ -432,35 +527,85 @@ public class DetailSeite : ContentPage
         catch (ApiFehler f) when (f.KeinNetz) { (a, stand) = await App.Speicher.StandAsync<AnforderungDetail>("detail-" + _id); }
         catch (ApiFehler f) { _inhalt.Children.Clear(); _inhalt.Add(L(f.Message, farbe: Rot)); return; }
         _inhalt.Children.Clear();
-        if (a is null) { _inhalt.Add(L("Ohne Netz und noch nie geladen – bitte später erneut öffnen.", farbe: Grau)); return; }
-        Title = $"Anforderung {a.Nr}";
+        if (a is null) { _inhalt.Add(L("Ohne Netz und noch nie geladen – bitte später erneut öffnen.", 19, Grau)); return; }
+        Title = $"Nr. {a.Nr}";
 
-        _inhalt.Add(Titel($"Nr. {a.Nr}{(a.Dringlichkeit == "EILIG" ? "  ⚡ eilig" : "")}"));
-        _inhalt.Add(StatusLeiste(a.Status));
-        _inhalt.Add(Klein($"Stand {stand:HH:mm} Uhr"));
-        _inhalt.Add(L(a.Projekt is null ? "Projekt: ordnet das Büro zu" : $"{a.Projekt.ProjektNr} · {a.Projekt.BaustelleOrt}", fett: true));
-        _inhalt.Add(Klein($"Benötigt bis {Datum(a.BenoetigtBis)} · erstellt {Zeit(a.ErstelltAm)} · im Büro {Zeit(a.EingegangenAm)}"));
-        if (a.Begruendung is not null) _inhalt.Add(Karte(L("Begründung: " + a.Begruendung, farbe: Rot)));
+        var ort = a.Projekt?.BaustelleOrt ?? "Baustelle offen";
+        _inhalt.Add(L($"{ort}{(a.BenoetigtBis is { } b ? $" · benötigt bis {b:dd.MM.}" : "")}{(a.Dringlichkeit == "EILIG" ? " · ⚡ eilig" : "")}", 20, Grau));
 
-        var pos = new VerticalStackLayout { Spacing = 2 };
+        // Sonderfälle oben, gut sichtbar
+        if (a.Status == "RUECKFRAGE") _inhalt.Add(Kachel(L("? Das Büro hat eine Rückfrage – bitte unten antworten.", 19, Color.FromArgb("#8A5A00"), true), Color.FromArgb("#8A5A00")));
+        if (a.Status is "ABGELEHNT" or "STORNIERT")
+            _inhalt.Add(Kachel(new VerticalStackLayout { Children = { L(a.Status == "ABGELEHNT" ? "✕ Abgelehnt" : "⊘ Storniert", 21, Rot, true), L(a.Begruendung, 18) } }, Rot));
+
+        _inhalt.Add(Verlauf(a));
+        _inhalt.Add(new BoxView { HeightRequest = 1.5, Color = Segment, Margin = new(0, 6) });
+
+        _inhalt.Add(L("Positionen", 21, fett: true));
         foreach (var p in a.Positionen)
-            pos.Add(L($"• {Menge(p.Menge)} {p.Einheit} {p.Bezeichnung}{(p.MengeGepackt is { } g && g != p.Menge ? $" (gepackt {Menge(g)})" : "")}"));
-        _inhalt.Add(Karte(pos));
-        _inhalt.Add(Klein($"{a.Fotos.Count} Foto(s)"));
+        {
+            var fehlt = p.MengeGepackt is { } g && g < p.Menge ? $"  (gepackt {Menge(g)})" : "";
+            _inhalt.Add(L($"{Menge(p.Menge)} × {p.Bezeichnung}{fehlt}", 20, fehlt.Length > 0 ? Rot : Text));
+        }
+
+        // Fotos (Vorschau, mit Anmeldung geladen)
+        if (a.Fotos.Count > 0)
+        {
+            var reihe = new HorizontalStackLayout { Spacing = 10 };
+            foreach (var f in a.Fotos.Take(4))
+            {
+                var rahmen = new Border
+                {
+                    WidthRequest = 150, HeightRequest = 110, Stroke = Rand, StrokeThickness = 1.5, BackgroundColor = Hinter,
+                    StrokeShape = new RoundRectangle { CornerRadius = 10 }, Content = L("Foto", 18, Grau),
+                };
+                ((Label)rahmen.Content).HorizontalOptions = LayoutOptions.Center; ((Label)rahmen.Content).VerticalOptions = LayoutOptions.Center;
+                reihe.Add(rahmen);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var bytes = await App.Api.FotoLadenAsync(f.Url);
+                        MainThread.BeginInvokeOnMainThread(() => rahmen.Content = new Image { Source = ImageSource.FromStream(() => new MemoryStream(bytes)), Aspect = Aspect.AspectFill });
+                    }
+                    catch { /* ohne Netz bleibt der Platzhalter */ }
+                });
+            }
+            _inhalt.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = reihe, Margin = new(0, 6) });
+        }
+
+        _inhalt.Add(L($"Stand {stand:HH:mm} Uhr", 18, Grau));
+
+        if (a.Status is "GEPACKT" or "GELIEFERT" or "ABGESCHLOSSEN")
+        {
+            _inhalt.Add(Rahmen("Fehlteile nachfordern", async () =>
+            {
+                // Vorbelegt: gleiche Baustelle, fehlende Mengen (gepackt < bestellt)
+                var artikel = await App.Speicher.ArtikelAsync();
+                var fehlend = a.Positionen
+                    .Where(p => p.MengeGepackt is { } g && g < p.Menge)
+                    .Select(p => (ArtikelId: p.ArtikelNr is { } nr ? artikel.FirstOrDefault(x => x.ArtikelNr == nr)?.Id : null,
+                                  Text: p.Bezeichnung ?? "", p.Einheit, Menge: p.Menge - (p.MengeGepackt ?? 0)))
+                    .ToList();
+                await Navigation.PushAsync(new NeuSeite(new Nachforderung(a.Projekt?.Id, a.Nr, fehlend)));
+            }));
+        }
 
         // Nachrichten (statt WhatsApp)
-        _inhalt.Add(L("Rückfragen und Nachrichten", fett: true));
-        if (a.Nachrichten.Count == 0) _inhalt.Add(Klein("Keine."));
-        foreach (var n in a.Nachrichten)
-            _inhalt.Add(Karte(new VerticalStackLayout { Children = { Klein($"{n.Von} · {Zeit(n.ErstelltAm)}"), L(n.Text) } },
-                hinter: n.VonId == App.Ich?.Id ? Color.FromArgb("#E8EFF9") : Colors.White));
-
+        if (a.Nachrichten.Count > 0 || a.Status is "ANGEFORDERT" or "RUECKFRAGE" or "FREIGEGEBEN" or "GEPACKT")
+        {
+            _inhalt.Add(new BoxView { HeightRequest = 1.5, Color = Segment, Margin = new(0, 6) });
+            _inhalt.Add(L("Nachrichten mit dem Büro", 21, fett: true));
+            foreach (var n in a.Nachrichten)
+                _inhalt.Add(Kachel(new VerticalStackLayout { Children = { L($"{n.Von} · {Zeit(n.ErstelltAm)}", 16, Grau), L(n.Text, 19) } },
+                    n.VonId == App.Ich?.Id ? Akzent : null));
+        }
         if (a.Status is "ANGEFORDERT" or "RUECKFRAGE" or "FREIGEGEBEN" or "GEPACKT")
         {
-            var antwort = new Editor { Placeholder = a.Status == "RUECKFRAGE" ? "Antwort an das Büro" : "Nachricht an das Büro", FontSize = 18, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 1000 };
+            var antwort = new Editor { Placeholder = a.Status == "RUECKFRAGE" ? "Antwort an das Büro" : "Nachricht an das Büro", FontSize = 19, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 1000 };
             antwort.TextChanged += (_, _) => Aktivitaet?.Invoke();
-            _inhalt.Add(antwort);
-            _inhalt.Add(Haupt(a.Status == "RUECKFRAGE" ? "Antwort senden" : "Nachricht senden", async () =>
+            _inhalt.Add(new Border { Content = antwort, Stroke = Rand, StrokeThickness = 1.5, StrokeShape = new RoundRectangle { CornerRadius = 14 }, Padding = new(8, 2) });
+            _inhalt.Add(Gross(a.Status == "RUECKFRAGE" ? "Antwort senden" : "Nachricht senden", async () =>
             {
                 if (string.IsNullOrWhiteSpace(antwort.Text)) { await DisplayAlertAsync("Hinweis", "Bitte einen Text eingeben.", "OK"); return; }
                 try { await App.Api.NachrichtAsync(_id, antwort.Text.Trim()); Rueckmeldung(); await LadenAsync(); }
@@ -469,17 +614,53 @@ public class DetailSeite : ContentPage
         }
         if (a.Status is "ANGEFORDERT" or "RUECKFRAGE")
         {
-            _inhalt.Add(Knopf("⊘ Anforderung stornieren", async () =>
+            var storno = Rahmen("⊘ Anforderung stornieren", async () =>
             {
                 var grund = await DisplayPromptAsync("Stornieren", "Warum wird die Anforderung nicht mehr gebraucht?", "Stornieren", "Abbrechen", maxLength: 500);
                 if (string.IsNullOrWhiteSpace(grund)) return;
                 try { await App.Api.StatusAsync(_id, "STORNIERT", a.Version, grund.Trim()); Rueckmeldung(); await LadenAsync(); }
                 catch (ApiFehler f) { await DisplayAlertAsync("Nicht storniert", f.Message, "OK"); await LadenAsync(); }
-            }, schrift: Rot));
+            });
+            storno.TextColor = Rot;
+            _inhalt.Add(storno);
         }
+    }
 
-        _inhalt.Add(L("Verlauf", fett: true));
-        foreach (var h in a.Verlauf)
-            _inhalt.Add(Klein($"{Zeit(h.GeaendertAm)} – {(Status.TryGetValue(h.NeuerStatus, out var s) ? s.Symbol + " " + s.Text : h.NeuerStatus)} · {h.Von}{(h.Kommentar is null ? "" : " · " + h.Kommentar)}"));
+    /// <summary>Senkrechter Verlauf: gefüllter Punkt = erledigt (mit Uhrzeit), leerer Punkt = kommt noch.</summary>
+    private static View Verlauf(AnforderungDetail a)
+    {
+        var stufe = Stufe(a.Status);
+        var g = new Grid { ColumnDefinitions = { new(new GridLength(40)), new(GridLength.Star), new(GridLength.Auto) }, RowSpacing = 0, Margin = new(0, 6) };
+        for (var i = 0; i < StatusWeg.Length; i++)
+        {
+            var s = StatusWeg[i];
+            var erreicht = i < stufe;
+            var jetzt = i == stufe - 1;
+            g.RowDefinitions.Add(new RowDefinition(60));
+
+            // Verbindungslinie zum nächsten Punkt
+            if (i < StatusWeg.Length - 1)
+                g.Add(new BoxView { WidthRequest = 4, Color = i < stufe - 1 ? Akzent : Segment, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Fill, Margin = new(0, 30, 0, -30) }, 0, i);
+            g.Add(new Ellipse
+            {
+                WidthRequest = 30, HeightRequest = 30, Fill = erreicht ? Akzent : Colors.White,
+                Stroke = erreicht ? Akzent : Rand, StrokeThickness = 3, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center,
+            }, 0, i);
+
+            var text = Status[s].Text + (s == "FREIGEGEBEN" && a.UebernommenVon is not null && a.Status == "FREIGEGEBEN" ? " · im Lager in Arbeit" : "");
+            var lbl = L(text, 21, erreicht ? Text : Grau, jetzt);
+            lbl.VerticalOptions = LayoutOptions.Center; lbl.Margin = new(10, 0);
+            g.Add(lbl, 1, i);
+
+            var wann = a.Verlauf.Where(h => h.NeuerStatus == s).Select(h => (DateTime?)h.GeaendertAm).FirstOrDefault();
+            if (erreicht && wann is { } w)
+            {
+                var lokal = w.ToLocalTime();
+                var zeit = L(lokal.Date == DateTime.Today ? lokal.ToString("HH:mm") : lokal.ToString("dd.MM. HH:mm"), 20, Grau);
+                zeit.VerticalOptions = LayoutOptions.Center;
+                g.Add(zeit, 2, i);
+            }
+        }
+        return g;
     }
 }

@@ -26,40 +26,136 @@ public class LadeSeite : ContentPage
     {
         base.OnAppearing();
         try { await App.StartseiteZeigenAsync(); }
-        catch (Exception ex) { await DisplayAlertAsync("Fehler beim Start", ex.Message, "OK"); App.WurzelSetzen(new AnmeldeSeite()); }
+        catch (Exception ex) { await DisplayAlertAsync("Fehler beim Start", ex.Message, "OK"); App.WurzelSetzen(new EinrichtenSeite()); }
+    }
+}
+
+/// <summary>
+/// Erster Start: Das Gerät ist noch nicht eingerichtet.
+///   Wandtablet  → QR-Code scannen, den der Administrator unter »Geräte« erzeugt
+///                 (danach nur noch Nutzerauswahl + PIN)
+///   Eigenes Handy (Monteur) → mit dem Windows-Konto anmelden
+/// </summary>
+public class EinrichtenSeite : ContentPage
+{
+    private readonly Label _meldung = L("", 18, Rot);
+    private readonly Entry _token = new() { Placeholder = "Gerätetoken", FontSize = 18, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, IsVisible = false };
+    private readonly Button _tokenOk;
+
+    public EinrichtenSeite()
+    {
+        Title = "Gerät einrichten";
+        BackgroundColor = Colors.White;
+        ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
+        _tokenOk = Rahmen("Token übernehmen", async () => await EinrichtenAsync(QrLeser.Auswerten(_token.Text)));
+        _tokenOk.IsVisible = false;
+
+        var manuell = new Label { Text = "Kein QR-Code? Token von Hand eingeben", FontSize = 17, TextColor = Akzent, TextDecorations = TextDecorations.Underline, Padding = new(0, 8) };
+        manuell.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => { _token.IsVisible = _tokenOk.IsVisible = true; _token.Focus(); }) });
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = 22, Spacing = 14,
+                Children =
+                {
+                    Titel("Holzbau Rheingau", 28),
+                    L("Dieses Gerät ist noch nicht eingerichtet.", 20, Grau),
+
+                    Kachel(new VerticalStackLayout
+                    {
+                        Spacing = 10,
+                        Children =
+                        {
+                            L("Wandtablet (Lager / Werkstatt)", 21, fett: true),
+                            L("Der Administrator zeigt in der Büro-Oberfläche unter »Geräte« einen QR-Code an. Diesen hier fotografieren.", 18, Grau),
+                            Gross("📷  QR-Code scannen", ScannenAsync),
+                            manuell, _token, _tokenOk,
+                        },
+                    }),
+
+                    Kachel(new VerticalStackLayout
+                    {
+                        Spacing = 10,
+                        Children =
+                        {
+                            L("Eigenes Handy (Monteur)", 21, fett: true),
+                            L("Mit Ihrem Windows-Konto anmelden. Das Handy bleibt danach angemeldet.", 18, Grau),
+                            Rahmen("Mit Windows-Konto anmelden", async () => await Navigation.PushAsync(new AnmeldeSeite())),
+                        },
+                    }),
+                    _meldung,
+                },
+            },
+        };
+    }
+
+    private async Task ScannenAsync()
+    {
+        _meldung.Text = "";
+        if (!MediaPicker.Default.IsCaptureSupported) { _meldung.Text = "Dieses Gerät hat keine Kamera – bitte das Token von Hand eingeben."; return; }
+        if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted) { _meldung.Text = "Ohne Kamera-Berechtigung kein QR-Code. Bitte in den Android-Einstellungen erlauben."; return; }
+        var foto = await MediaPicker.Default.CapturePhotoAsync();
+        if (foto is null) return;
+        string? text;
+        try { text = await Task.Run(() => QrLeser.AusFoto(foto.FullPath)); }
+        finally { try { File.Delete(foto.FullPath); } catch { } }   // das Foto enthält den Zugang – nicht aufheben
+        var e = QrLeser.Auswerten(text);
+        if (e is null) { _meldung.Text = "Kein MatApp-QR-Code erkannt. Bitte näher heran, den ganzen Code ins Bild und ohne Spiegelung erneut versuchen."; return; }
+        await EinrichtenAsync(e);
+    }
+
+    private async Task EinrichtenAsync(Einrichtung? e)
+    {
+        _meldung.Text = "";
+        if (e is null) { _meldung.Text = "Bitte das vollständige Gerätetoken eingeben."; return; }
+        var serverVorher = App.Api.Server;
+        if (e.Server is not null) App.Api.Server = e.Server;
+        App.Api.GeraeteToken = e.Token;
+        try
+        {
+            var p = await App.Api.ProfileAsync();
+            await SecureStorage.Default.SetAsync("geraetToken", e.Token);
+            Rueckmeldung();
+            await DisplayAlertAsync("Eingerichtet", $"Dieses Gerät ist jetzt »{p.Geraet}«.", "OK");
+            App.WurzelSetzen(new ProfilSeite());
+        }
+        catch (ApiFehler f)
+        {
+            App.Api.GeraeteToken = null;
+            App.Api.Server = serverVorher;
+            _meldung.Text = f.Code == "GERAET" ? "Der Code ist nicht (mehr) gültig. Bitte beim Administrator einen neuen QR-Code erzeugen lassen." : f.Message;
+        }
     }
 }
 
 /// <summary>Anmeldung mit Windows-Benutzername und -Kennwort (einmalig am persönlichen Handy).</summary>
 public class AnmeldeSeite : ContentPage
 {
-    private readonly Entry _benutzer = new() { Placeholder = "z. B. m.brenner", FontSize = 20, Keyboard = Keyboard.Plain, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
-    private readonly Entry _kennwort = new() { IsPassword = true, FontSize = 20 };
-    private readonly Label _fehler = L("", 17, Rot);
+    private readonly Entry _benutzer = new() { Placeholder = "z. B. m.brenner", FontSize = 22, Keyboard = Keyboard.Plain, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
+    private readonly Entry _kennwort = new() { IsPassword = true, FontSize = 22 };
+    private readonly Label _fehler = L("", 18, Rot);
 
     public AnmeldeSeite()
     {
         Title = "Anmelden";
-        BackgroundColor = Hinter;
-        ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite())));
+        BackgroundColor = Colors.White;
+        ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
         _kennwort.Completed += async (_, _) => await AnmeldenAsync();
         Content = new ScrollView
         {
             Content = new VerticalStackLayout
             {
-                Padding = 20, Spacing = 10,
+                Padding = 22, Spacing = 10,
                 Children =
                 {
-                    Titel("Holzbau Rheingau"),
-                    Klein("Materialanforderung"),
-                    Klein("Mit Ihrem Windows-Konto anmelden. Das Handy bleibt danach angemeldet; Schutz über die Displaysperre."),
-                    L("Windows-Benutzername", 16, Grau), _benutzer,
-                    L("Windows-Kennwort", 16, Grau), _kennwort,
+                    Titel("Holzbau Rheingau", 28),
+                    L("Mit Ihrem Windows-Konto anmelden. Das Handy bleibt danach angemeldet; Schutz über die Displaysperre.", 18, Grau),
+                    L("Windows-Benutzername", 17, Grau), _benutzer,
+                    L("Windows-Kennwort", 17, Grau), _kennwort,
                     _fehler,
-                    Haupt("Anmelden", AnmeldenAsync),
-                    new BoxView { HeightRequest = 30, Color = Colors.Transparent },
-                    Klein("Wandtablet im Lager? Das Gerät wird einmalig vom Admin registriert:"),
-                    Knopf("Dieses Gerät als Wandtablet einrichten", async () => await Navigation.PushAsync(new GeraetEinrichtenSeite())),
+                    Gross("Anmelden", AnmeldenAsync),
                 },
             },
         };
@@ -99,7 +195,7 @@ public class EinstellungenSeite : ContentPage
                 Children =
                 {
                     L("Server-Adresse", 16, Grau), server,
-                    Klein("Nur HTTPS. Von der Baustelle nur über VPN erreichbar."),
+                    Klein("Nur HTTPS. Von der Baustelle nur über VPN erreichbar. Beim Wandtablet setzt der QR-Code die Adresse selbst."),
                     Haupt("Speichern und Verbindung testen", async () =>
                     {
                         var s = server.Text?.Trim() ?? "";
@@ -117,13 +213,13 @@ public class EinstellungenSeite : ContentPage
                     new BoxView { HeightRequest = 30, Color = Colors.Transparent },
                     Knopf("App zurücksetzen (alle lokalen Daten löschen)", async () =>
                     {
-                        if (!await DisplayAlertAsync("Zurücksetzen?", "Abmelden und alle lokalen Daten löschen – auch noch nicht gesendete Anforderungen.", "Löschen", "Abbrechen")) return;
+                        if (!await DisplayAlertAsync("Zurücksetzen?", "Abmelden, Gerät austragen und alle lokalen Daten löschen – auch noch nicht gesendete Anforderungen.", "Löschen", "Abbrechen")) return;
                         await App.Speicher.InitAsync();
                         await App.Speicher.AllesLoeschenAsync();
                         SecureStorage.Default.RemoveAll();
                         Preferences.Default.Remove("ich");
                         App.Api.GeraeteToken = null; App.Api.Token = null;
-                        App.WurzelSetzen(new AnmeldeSeite());
+                        App.WurzelSetzen(new EinrichtenSeite());
                     }, schrift: Rot),
                     Klein($"App-Version {AppInfo.Current.VersionString}"),
                 },
@@ -132,77 +228,25 @@ public class EinstellungenSeite : ContentPage
     }
 }
 
-/// <summary>Für Personen ohne Rolle Monteur (z. B. Lager): PIN für das Wandtablet festlegen.</summary>
+/// <summary>Am eigenen Handy angemeldet, aber ohne Rolle Monteur (z. B. Lager): Hinweis auf das Wandtablet.</summary>
 public class KontoSeite : ContentPage
 {
     public KontoSeite()
     {
         Title = "Mein Konto";
-        BackgroundColor = Hinter;
-        var p1 = new Entry { IsPassword = true, Keyboard = Keyboard.Numeric, MaxLength = 6, FontSize = 22 };
-        var p2 = new Entry { IsPassword = true, Keyboard = Keyboard.Numeric, MaxLength = 6, FontSize = 22 };
-        var meldung = L("");
+        BackgroundColor = Colors.White;
         Content = new ScrollView
         {
             Content = new VerticalStackLayout
             {
-                Padding = 20, Spacing = 10,
+                Padding = 22, Spacing = 12,
                 Children =
                 {
                     Titel($"Hallo {App.Ich?.Name}"),
-                    L("Am Wandhandy tippen Sie Ihre Profilkachel an und geben nur noch Ihre PIN ein."),
-                    L("Neue PIN (4–6 Ziffern)", 16, Grau), p1,
-                    L("PIN wiederholen", 16, Grau), p2,
-                    Haupt("PIN speichern", async () =>
-                    {
-                        if (p1.Text is not { Length: >= 4 and <= 6 } || !p1.Text.All(char.IsAsciiDigit)) { meldung.Text = "Die PIN besteht aus 4 bis 6 Ziffern."; meldung.TextColor = Rot; return; }
-                        if (p1.Text != p2.Text) { meldung.Text = "Die beiden Eingaben stimmen nicht überein."; meldung.TextColor = Rot; return; }
-                        try { await App.Api.PinSetzenAsync(p1.Text); meldung.Text = "✓ PIN gespeichert."; meldung.TextColor = Gruen; p1.Text = p2.Text = ""; Rueckmeldung(); }
-                        catch (ApiFehler f) { meldung.Text = f.Message; meldung.TextColor = Rot; }
-                    }),
-                    meldung,
-                    new BoxView { HeightRequest = 30, Color = Colors.Transparent },
-                    Knopf("Abmelden", App.AbmeldenAsync),
-                },
-            },
-        };
-    }
-}
-
-/// <summary>Wandtablet einmalig einrichten: Gerätetoken aus der Büro-Oberfläche (Admin → Geräte) eingeben.</summary>
-public class GeraetEinrichtenSeite : ContentPage
-{
-    public GeraetEinrichtenSeite()
-    {
-        Title = "Wandtablet einrichten";
-        BackgroundColor = Hinter;
-        var token = new Entry { Placeholder = "Gerätetoken", FontSize = 18, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
-        var meldung = L("", 17, Rot);
-        Content = new ScrollView
-        {
-            Content = new VerticalStackLayout
-            {
-                Padding = 20, Spacing = 10,
-                Children =
-                {
-                    L("Der Admin registriert das Tablet in der Büro-Oberfläche unter »Geräte« und erhält ein Gerätetoken. Dieses hier eingeben."),
-                    Knopf("Server-Adresse prüfen", async () => await Navigation.PushAsync(new EinstellungenSeite())),
-                    L("Gerätetoken", 16, Grau), token,
-                    meldung,
-                    Haupt("Gerät einrichten", async () =>
-                    {
-                        var t = token.Text?.Trim() ?? "";
-                        if (t.Length < 20) { meldung.Text = "Bitte das vollständige Gerätetoken eingeben."; return; }
-                        App.Api.GeraeteToken = t;
-                        try
-                        {
-                            var p = await App.Api.ProfileAsync();
-                            await SecureStorage.Default.SetAsync("geraetToken", t);
-                            await DisplayAlertAsync("Eingerichtet", $"Dieses Gerät ist jetzt »{p.Geraet}«.", "OK");
-                            App.WurzelSetzen(new ProfilSeite());
-                        }
-                        catch (ApiFehler f) { App.Api.GeraeteToken = null; meldung.Text = f.Message; }
-                    }),
+                    L("Am Handy fordern Monteure Material an. Ihre Arbeit läuft am Wandtablet: Profil antippen, PIN eingeben.", 19),
+                    L("Die PIN richtet der Administrator ein. Bitte dort melden, falls Sie noch keine haben.", 19, Grau),
+                    new BoxView { HeightRequest = 20, Color = Colors.Transparent },
+                    Rahmen("Abmelden", App.AbmeldenAsync),
                 },
             },
         };

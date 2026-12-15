@@ -30,7 +30,7 @@ function dialog(titel, html, pruefen) {
 const seiten = {
   eingang: () => listeSeite(true), alle: () => listeSeite(false), erfassen: erfassenSeite,
   stammdaten: stammdatenSeite, bestand: bestandSeite, berichte: berichteSeite,
-  personen: personenSeite, geraete: geraeteSeite,
+  personen: personenSeite, geraete: geraeteSeite, tickets: ticketsSeite,
 };
 function navigieren() {
   clearInterval(zustand.timer);
@@ -49,6 +49,7 @@ function navigieren() {
   if (Sitzung.hat('BUERO', 'GF')) zustand.projekte = await api('GET', '/projekte');
   window.addEventListener('hashchange', navigieren);
   navigieren();
+  if (Sitzung.hat('ADMIN')) { ticketZaehler(); setInterval(ticketZaehler, 60 * 1000); }
   // Token vor Ablauf erneuern (liest AD-Gruppen neu)
   setInterval(async () => { try { const r = await api('POST', '/auth/erneuern'); Sitzung.token = r.token; } catch { } }, 60 * 60 * 1000);
 })();
@@ -151,6 +152,7 @@ async function detailZeigen(id) {
       <div>Erstellt: ${zeit(a.erstelltAm)}<br>Eingegangen: ${zeit(a.eingegangenAm)}</div>
       <div>Benötigt bis: <b>${datum(a.benoetigtBis)}</b></div>
       ${a.freigegebenVon ? `<div>Freigegeben: ${esc(a.freigegebenVon)}, ${zeit(a.freigegebenAm)}</div>` : ''}
+      ${a.uebernommenVon ? `<div>Im Lager übernommen: ${esc(a.uebernommenVon)}, ${zeit(a.uebernommenAm)}</div>` : a.status === 'FREIGEGEBEN' ? '<div>Im Lager: wartet in »Bestellungen«</div>' : ''}
     </div>
     ${a.bemerkung ? `<p><b>Bemerkung:</b> ${esc(a.bemerkung)}</p>` : ''}
     ${a.begruendung ? `<div class="meldung info"><b>Begründung:</b> ${esc(a.begruendung)}</div>` : ''}
@@ -422,17 +424,76 @@ async function berichteSeite() {
 }
 
 // ---------------------------------------------------------------- Personen / PIN-Sperren
-async function personenSeite() {
+async function personenSeite(text, art) {
   const p = await api('GET', '/benutzer');
-  inhalt.innerHTML = `<h1>Personen</h1><p class="klein">Rollen kommen aus den AD-Gruppen GG_MatApp_* und werden bei jeder Anmeldung abgeglichen – Pflege nur im Active Directory.</p><div id="peMeldung"></div>
-    <div class="karte" style="padding:0"><table><thead><tr><th>Name</th><th>Login</th><th>Rollen</th><th>Letzte Anmeldung</th><th>PIN</th><th></th></tr></thead><tbody>
+  const admin = Sitzung.hat('ADMIN');
+  const amTablet = b => b.rollen.includes('MONTEUR') || b.rollen.includes('LAGER');
+  inhalt.innerHTML = `<h1>Personen</h1>
+    <p class="klein">Rollen kommen aus den AD-Gruppen GG_MatApp_* – Pflege nur im Active Directory. Der Server übernimmt neue Mitglieder alle 15 Minuten.
+    Die PIN für das Wandtablet richtet <b>nur der Administrator</b> ein.</p>
+    ${admin ? '<div class="knoepfe" style="justify-content:flex-start"><button id="peAbgleich">Jetzt aus dem AD übernehmen</button></div>' : ''}
+    <div id="peMeldung"></div>
+    <div class="karte" style="padding:0"><table><thead><tr><th>Name</th><th>Login</th><th>Rollen</th><th>Letzte Anmeldung</th><th>PIN (Wandtablet)</th><th></th></tr></thead><tbody>
     ${p.map(b => `<tr><td>${esc(b.name)}</td><td>${esc(b.login)}</td><td>${b.rollen.join(', ')}</td><td>${zeit(b.letzteAnmeldung)}</td>
-      <td>${!b.pinGesetzt ? '–' : b.pinGesperrt ? '<span class="status" style="color:#b3261e">✕ gesperrt</span>' : b.pinPauseBis ? `⏸ Pause bis ${uhr(b.pinPauseBis)}` : '✓ gesetzt'}${b.pinFehlversuche ? ` <span class="klein">(${b.pinFehlversuche} Fehlversuche)</span>` : ''}</td>
-      <td>${b.pinGesperrt || b.pinPauseBis || b.pinFehlversuche ? `<button data-ent="${b.id}">Entsperren</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+      <td>${!b.pinGesetzt ? (amTablet(b) ? '<span class="klein">keine PIN – Profil am Tablet gesperrt</span>' : '–') : b.pinGesperrt ? '<span class="status" style="color:#b3261e">✕ gesperrt</span>' : b.pinPauseBis ? `⏸ Pause bis ${uhr(b.pinPauseBis)}` : '✓ gesetzt'}${b.pinFehlversuche ? ` <span class="klein">(${b.pinFehlversuche} Fehlversuche)</span>` : ''}</td>
+      <td>${b.pinGesperrt || b.pinPauseBis || b.pinFehlversuche ? `<button data-ent="${b.id}">Entsperren</button>` : ''}
+        ${admin && amTablet(b) ? `<button data-pin="${b.id}" data-name="${esc(b.name)}">${b.pinGesetzt ? 'PIN ändern' : 'PIN einrichten'}</button>` : ''}
+        ${admin && b.pinGesetzt ? `<button class="rot" data-pinweg="${b.id}" data-name="${esc(b.name)}">PIN entfernen</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  if (text) meldung('#peMeldung', text, art || 'ok');
   $$('[data-ent]').forEach(b => b.onclick = async () => {
-    try { await api('POST', `/benutzer/${b.dataset.ent}/pin-entsperren`); await personenSeite(); meldung('#peMeldung', 'PIN-Sperre aufgehoben.', 'ok'); }
+    try { await api('POST', `/benutzer/${b.dataset.ent}/pin-entsperren`); await personenSeite('PIN-Sperre aufgehoben.'); }
     catch (f) { meldung('#peMeldung', f.message); }
   });
+  $('#peAbgleich')?.addEventListener('click', async () => {
+    try { const r = await api('POST', '/benutzer/abgleichen'); await personenSeite(r.meldung); }
+    catch (f) { meldung('#peMeldung', f.message); }
+  });
+  $$('[data-pin]').forEach(b => b.onclick = async () => {
+    const ok = await dialog(`PIN für ${b.dataset.name}`,
+      `<p>4–6 Ziffern, nicht 1111 oder 1234. Teilen Sie die PIN der Person persönlich mit.</p>
+       <label for="dlgPin1">Neue PIN</label><input id="dlgPin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+       <label for="dlgPin2">PIN wiederholen</label><input id="dlgPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">`,
+      () => !/^\d{4,6}$/.test($('#dlgPin1').value) ? 'Die PIN besteht aus 4 bis 6 Ziffern.'
+        : $('#dlgPin1').value !== $('#dlgPin2').value ? 'Die beiden Eingaben stimmen nicht überein.' : null);
+    if (!ok) return;
+    try { const r = await api('PUT', `/benutzer/${b.dataset.pin}/pin`, { pin: $('#dlgPin1').value }); await personenSeite(r.meldung); }
+    catch (f) { meldung('#peMeldung', f.message); }
+  });
+  $$('[data-pinweg]').forEach(b => b.onclick = async () => {
+    if (!await dialog('PIN entfernen?', `<p>${esc(b.dataset.name)} kann sich danach am Wandtablet nicht mehr anmelden, bis eine neue PIN eingerichtet ist.</p>`)) return;
+    try { const r = await api('DELETE', `/benutzer/${b.dataset.pinweg}/pin`); await personenSeite(r.meldung); }
+    catch (f) { meldung('#peMeldung', f.message); }
+  });
+}
+
+// ---------------------------------------------------------------- Tickets (Zugangsanfragen vom Wandtablet)
+async function ticketZaehler() {
+  try { const t = await api('GET', '/zugangsanfragen?offen=true'); const z = $('#zahlTickets'); z.hidden = !t.length; z.textContent = t.length; } catch { }
+}
+
+async function ticketsSeite(text) {
+  const t = await api('GET', '/zugangsanfragen');
+  const bereich = r => r === 'MONTEUR' ? 'Monteur' : r === 'LAGER' ? 'Lager' : '–';
+  inhalt.innerHTML = `<h1>Tickets</h1>
+    <p class="klein">Zugangsanfragen vom Wandtablet. So geht es weiter: Konto im AD anlegen (Skript <code>01_Konten_anlegen.ps1</code>),
+    in die Gruppe GG_MatApp_Monteur oder GG_MatApp_Lager aufnehmen, unter <a href="#personen">Personen</a> übernehmen und die PIN einrichten – dann das Ticket erledigen.</p>
+    <div id="tMeldung"></div>
+    <div class="karte" style="padding:0"><table><thead><tr><th>Eingang</th><th>Name</th><th>Bereich</th><th>Nachricht</th><th>Gerät</th><th>Status</th><th></th></tr></thead><tbody>
+    ${t.length ? t.map(z => `<tr><td>${zeit(z.erstelltAm)}</td><td><b>${esc(z.name)}</b></td><td>${bereich(z.rolleWunsch)}</td><td>${esc(z.nachricht || '')}</td><td>${esc(z.geraet || '–')}</td>
+      <td>${z.status === 'OFFEN' ? '<span class="status" style="color:#8a5a00">● offen</span>'
+        : `${z.status === 'ERLEDIGT' ? '✓ erledigt' : '✕ abgelehnt'} <span class="klein">${esc(z.erledigtVon || '')}, ${zeit(z.erledigtAm)}${z.antwort ? ' – ' + esc(z.antwort) : ''}</span>`}</td>
+      <td>${z.status === 'OFFEN' ? `<button class="primaer" data-erl="${z.id}">Erledigt</button> <button class="rot" data-abl="${z.id}">Ablehnen</button>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="klein">Keine Zugangsanfragen.</td></tr>'}</tbody></table></div>`;
+  if (text) meldung('#tMeldung', text, 'ok');
+  const schliessen = async (id, status) => {
+    const ok = await dialog(status === 'ERLEDIGT' ? 'Ticket erledigen' : 'Ticket ablehnen',
+      `<label for="dlgAntwort">Notiz (freiwillig)</label><textarea id="dlgAntwort" maxlength="500" rows="3"></textarea>`);
+    if (!ok) return;
+    try { await api('POST', `/zugangsanfragen/${id}/erledigen`, { status, antwort: $('#dlgAntwort').value }); ticketZaehler(); await ticketsSeite('Ticket gespeichert.'); }
+    catch (f) { meldung('#tMeldung', f.message); }
+  };
+  $$('[data-erl]').forEach(b => b.onclick = () => schliessen(b.dataset.erl, 'ERLEDIGT'));
+  $$('[data-abl]').forEach(b => b.onclick = () => schliessen(b.dataset.abl, 'ABGELEHNT'));
 }
 
 // ---------------------------------------------------------------- Geräte (Admin)
@@ -442,17 +503,28 @@ async function geraeteSeite() {
     <div class="karte" style="padding:0"><table><thead><tr><th>Bezeichnung</th><th>Typ</th><th>Standort</th><th>Registriert</th><th>Letzter Kontakt</th><th>Status</th><th></th></tr></thead><tbody>
     ${g.map(x => `<tr><td>${esc(x.bezeichnung)}</td><td>${esc(x.typ)}</td><td>${esc(x.standort || '–')}</td><td>${zeit(x.registriertAm)}</td><td>${zeit(x.letzterKontakt)}</td>
       <td>${x.aktiv ? (x.registriert ? '✓ aktiv' : 'ohne Token') : '<span class="status" style="color:#b3261e">✕ gesperrt</span>'}</td>
-      <td>${x.aktiv && x.registriert ? `<button class="rot" data-sperr="${x.id}">Sperren</button>` : ''} <button data-tok="${x.id}">Neues Token</button></td></tr>`).join('')}</tbody></table></div>
+      <td>${x.aktiv && x.registriert ? `<button class="rot" data-sperr="${x.id}">Sperren</button>` : ''} <button data-tok="${x.id}">Neuer QR-Code</button></td></tr>`).join('')}</tbody></table></div>
     <form id="gf" class="karte" style="margin-top:.6rem" novalidate><h3 style="margin-top:0">Wandtablet registrieren</h3><div class="raster">
       <div><label for="gBez">Bezeichnung *</label><input id="gBez" placeholder="Wandtablet Versand 2" maxlength="50"></div>
       <div><label for="gOrt">Standort</label><input id="gOrt" placeholder="Halle 1, Versand"></div></div>
-      <div class="knoepfe"><button class="primaer">Registrieren und Token anzeigen</button></div></form>
+      <div class="knoepfe"><button class="primaer">Registrieren und QR-Code anzeigen</button></div></form>
     <div id="gToken"></div>`;
-  const tokenZeigen = (bez, t) => $('#gToken').innerHTML = `<div class="karte meldung ok" style="margin-top:.6rem"><b>Gerätetoken für ${esc(bez)}</b> – jetzt in der App am Tablet eingeben (»Gerät einrichten«). Es wird nicht noch einmal angezeigt.<br>
-    <code style="font-size:1.2rem;user-select:all;word-break:break-all">${esc(t)}</code></div>`;
+  // QR-Code mit Server-Adresse + Gerätetoken; das Tablet scannt ihn beim ersten Start der App
+  const tokenZeigen = r => {
+    $('#gToken').innerHTML = `<div class="karte qr" style="margin-top:.6rem">
+      <h3 style="margin-top:0">Wandtablet »${esc(r.bezeichnung)}« einrichten</h3>
+      <ol><li>App auf dem Tablet öffnen → <b>»QR-Code scannen«</b>.</li><li>Diesen Code fotografieren – fertig.</li></ol>
+      <img src="${r.qrCode}" alt="QR-Code zum Einrichten des Wandtablets ${esc(r.bezeichnung)}" style="width:280px;height:280px;image-rendering:pixelated;border:1px solid #c9d1db">
+      <p class="klein">Der Code wird nur jetzt angezeigt und enthält den Zugang des Geräts – nicht ausdrucken oder weitergeben.
+      Ohne Kamera: in der App »Token eingeben« und diesen Text eintragen:<br>
+      <code style="user-select:all;word-break:break-all">${esc(r.geraeteToken)}</code></p>
+      <div class="knoepfe" style="justify-content:flex-start"><button id="qrWeg">Fertig – Code ausblenden</button></div></div>`;
+    $('#qrWeg').onclick = () => $('#gToken').innerHTML = '';
+    $('#gToken').scrollIntoView({ behavior: 'smooth' });
+  };
   $('#gf').onsubmit = async e => {
     e.preventDefault();
-    try { const r = await api('POST', '/geraete', { bezeichnung: $('#gBez').value, standort: $('#gOrt').value, typ: 'WANDTABLET' }); await geraeteSeite(); tokenZeigen(r.bezeichnung, r.geraeteToken); }
+    try { const r = await api('POST', '/geraete', { bezeichnung: $('#gBez').value, standort: $('#gOrt').value, typ: 'WANDTABLET' }); await geraeteSeite(); tokenZeigen(r); }
     catch (f) { meldung('#gMeldung', f.message); }
   };
   $$('[data-sperr]').forEach(b => b.onclick = async () => {
@@ -460,7 +532,7 @@ async function geraeteSeite() {
     try { await api('POST', `/geraete/${b.dataset.sperr}/sperren`); geraeteSeite(); } catch (f) { meldung('#gMeldung', f.message); }
   });
   $$('[data-tok]').forEach(b => b.onclick = async () => {
-    if (!await dialog('Neues Gerätetoken?', '<p>Das alte Token wird ungültig; das Gerät muss neu eingerichtet werden.</p>')) return;
-    try { const r = await api('POST', `/geraete/${b.dataset.tok}/token`); await geraeteSeite(); tokenZeigen(r.bezeichnung, r.geraeteToken); } catch (f) { meldung('#gMeldung', f.message); }
+    if (!await dialog('Neuer QR-Code?', '<p>Der alte Code wird ungültig; das Gerät muss neu eingerichtet werden (QR-Code scannen).</p>')) return;
+    try { const r = await api('POST', `/geraete/${b.dataset.tok}/token`); await geraeteSeite(); tokenZeigen(r); } catch (f) { meldung('#gMeldung', f.message); }
   });
 }

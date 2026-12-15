@@ -7,7 +7,7 @@ namespace MatApp.App;
 /// Eine App, zwei Startseiten (Systemarchitektur 1.1):
 ///   als Wandtablet eingerichtet → Profilkacheln (Monteur und Lager, PIN)
 ///   mit AD-Konto angemeldet     → Monteur (Liste der eigenen Anforderungen)
-///   sonst                       → Anmeldung
+///   sonst                       → Einrichten: QR-Code (Wandtablet) oder Windows-Anmeldung (eigenes Handy)
 /// </summary>
 public partial class App : Application
 {
@@ -45,7 +45,7 @@ public partial class App : Application
                 Ich = System.Text.Json.JsonSerializer.Deserialize<BenutzerInfo>(ich, ApiClient.Json);
                 start = Ich!.Rollen.Contains("MONTEUR") ? new MonteurListeSeite() : new KontoSeite();
             }
-            else start = new AnmeldeSeite();
+            else start = new EinrichtenSeite();   // erster Start: Wandtablet (QR-Code) oder eigenes Handy
         }
         WurzelSetzen(start);
     }
@@ -77,6 +77,6 @@ public partial class App : Application
         SecureStorage.Default.Remove("token");
         Preferences.Default.Remove("ich");
         await Task.CompletedTask;
-        WurzelSetzen(new AnmeldeSeite());
+        WurzelSetzen(new EinrichtenSeite());
     }
 }

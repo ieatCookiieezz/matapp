@@ -73,7 +73,6 @@ public class ApiClient
     public async Task<AnmeldeAntwort> AnmeldenAsync(string benutzer, string kennwort) =>
         await Lesen<AnmeldeAntwort>(await Senden(HttpMethod.Post, "/auth/token", Als(new { benutzername = benutzer, kennwort })));
     public async Task<AnmeldeAntwort> ErneuernAsync() => await Lesen<AnmeldeAntwort>(await Senden(HttpMethod.Post, "/auth/erneuern"));
-    public async Task PinSetzenAsync(string pin) => await Senden(HttpMethod.Put, "/me/pin", Als(new { pin }));
 
     // ---- Stammdaten ----
     public async Task<ArtikelListe> ArtikelAsync(DateTime? geaendertSeit) =>
@@ -107,4 +106,17 @@ public class ApiClient
         await Lesen<PinAntwort>(await Senden(HttpMethod.Post, "/auth/pin", Als(new { benutzerId, pin }), token: ""));
     public async Task<Packliste> PacklisteAsync(string status, string token) =>
         await Lesen<Packliste>(await Senden(HttpMethod.Get, "/packliste?status=" + status, token: token));
+    /// <summary>Lager: freigegebene Bestellung übernehmen (→ »Zu packen«) bzw. zurückgeben.</summary>
+    public async Task UebernehmenAsync(Guid id, uint version, bool uebernehmen, string token) =>
+        await Senden(HttpMethod.Post, $"/anforderungen/{id}/" + (uebernehmen ? "uebernehmen" : "zurueckgeben"), Als(new { version }), token);
+    /// <summary>Wer kein Profil hat: Ticket an den Administrator.</summary>
+    public async Task ZugangAnfragenAsync(ZugangsanfrageSenden z) =>
+        await Senden(HttpMethod.Post, "/geraete/zugangsanfrage", Als(z), token: "");
+
+    // ---- Fotos (mit Anmeldung laden, für die Vorschau im Detail) ----
+    public async Task<byte[]> FotoLadenAsync(string url)
+    {
+        var pfad = url.StartsWith("/api/v1") ? url["/api/v1".Length..] : url;
+        return await (await Senden(HttpMethod.Get, pfad)).Content.ReadAsByteArrayAsync();
+    }
 }

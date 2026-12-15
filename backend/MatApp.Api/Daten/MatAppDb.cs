@@ -107,12 +107,32 @@ public class Anforderung
     public uint? FreigegebenVon { get; set; }
     public Benutzer? Freigeber { get; set; }
     public DateTime? FreigegebenAm { get; set; }
+    public uint? UebernommenVon { get; set; }   // Lagerist hat die Bestellung übernommen (»Zu packen«)
+    public Benutzer? Uebernehmer { get; set; }
+    public DateTime? UebernommenAm { get; set; }
     public string? Begruendung { get; set; }
     public uint Version { get; set; } = 1;
     public List<AnforderungPosition> Positionen { get; set; } = new();
     public List<Foto> Fotos { get; set; } = new();
     public List<StatusHistorie> Historie { get; set; } = new();
     public List<Nachricht> Nachrichten { get; set; } = new();
+}
+
+/// <summary>Zugangsanfrage vom Wandtablet (Ticket an den Administrator).</summary>
+public class Zugangsanfrage
+{
+    public uint Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? RolleWunsch { get; set; }      // MONTEUR, LAGER
+    public string? Nachricht { get; set; }
+    public ushort? GeraetId { get; set; }
+    public Geraet? Geraet { get; set; }
+    public DateTime ErstelltAm { get; set; }
+    public string Status { get; set; } = "OFFEN"; // OFFEN, ERLEDIGT, ABGELEHNT
+    public uint? ErledigtVon { get; set; }
+    public Benutzer? Erlediger { get; set; }
+    public DateTime? ErledigtAm { get; set; }
+    public string? Antwort { get; set; }
 }
 
 public class AnforderungPosition
@@ -225,6 +245,7 @@ public class MatAppDb(DbContextOptions<MatAppDb> options) : DbContext(options)
     public DbSet<Nachricht> Nachricht => Set<Nachricht>();
     public DbSet<Lagerbewegung> Lagerbewegung => Set<Lagerbewegung>();
     public DbSet<Bestand> Bestand => Set<Bestand>();
+    public DbSet<Zugangsanfrage> Zugangsanfrage => Set<Zugangsanfrage>();
 
     protected override void OnModelCreating(ModelBuilder m)
     {
@@ -301,7 +322,10 @@ public class MatAppDb(DbContextOptions<MatAppDb> options) : DbContext(options)
             e.HasOne(x => x.Projekt).WithMany().HasForeignKey(x => x.ProjektId);
             e.HasOne(x => x.Anforderer).WithMany().HasForeignKey(x => x.AngefordertVon);
             e.HasOne(x => x.Erfasser).WithMany().HasForeignKey(x => x.ErfasstVon);
+            e.Property(x => x.UebernommenVon).HasColumnName("uebernommen_von");
+            e.Property(x => x.UebernommenAm).HasColumnName("uebernommen_am");
             e.HasOne(x => x.Freigeber).WithMany().HasForeignKey(x => x.FreigegebenVon);
+            e.HasOne(x => x.Uebernehmer).WithMany().HasForeignKey(x => x.UebernommenVon);
             e.HasMany(x => x.Positionen).WithOne().HasForeignKey(x => x.AnforderungId);
             e.HasMany(x => x.Fotos).WithOne().HasForeignKey(x => x.AnforderungId);
             e.HasMany(x => x.Historie).WithOne().HasForeignKey(x => x.AnforderungId);
@@ -357,6 +381,18 @@ public class MatAppDb(DbContextOptions<MatAppDb> options) : DbContext(options)
             e.Property(x => x.PositionId).HasColumnName("position_id");
             e.Property(x => x.GebuchtVon).HasColumnName("gebucht_von");
             e.Property(x => x.GebuchtAm).HasColumnName("gebucht_am");
+        });
+
+        m.Entity<Zugangsanfrage>(e =>
+        {
+            e.ToTable("zugangsanfrage");
+            e.Property(x => x.RolleWunsch).HasColumnName("rolle_wunsch");
+            e.Property(x => x.GeraetId).HasColumnName("geraet_id");
+            e.Property(x => x.ErstelltAm).HasColumnName("erstellt_am").ValueGeneratedOnAdd();
+            e.Property(x => x.ErledigtVon).HasColumnName("erledigt_von");
+            e.Property(x => x.ErledigtAm).HasColumnName("erledigt_am");
+            e.HasOne(x => x.Geraet).WithMany().HasForeignKey(x => x.GeraetId);
+            e.HasOne(x => x.Erlediger).WithMany().HasForeignKey(x => x.ErledigtVon);
         });
 
         m.Entity<Bestand>(e =>

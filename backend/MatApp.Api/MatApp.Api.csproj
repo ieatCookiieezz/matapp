@@ -21,6 +21,7 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="11.0.1" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="System.DirectoryServices.AccountManagement" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />

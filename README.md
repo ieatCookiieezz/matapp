@@ -34,7 +34,16 @@ Alle Personen und Projekte in den Testdaten sind frei erfunden.
 4. `infra/skripte/00_MatApp_einrichten.ps1` – Ordner, DB-Kennwörter, Dienst, Zertifikat, DNS, Firewall, Aufgabenplanung
 5. `backend/paket_bauen.ps1` → `infra/skripte/06_Ausrollen.ps1 -Paket backend/dist/matapp_<ver>.zip -Sofort`
 6. `android/apk_bauen.ps1` → `C:\MatApp\download\matapp.apk` (Download über `/konto.html`)
-7. In der Büro-Oberfläche als Admin unter »Geräte« das Wandtablet registrieren, Token im Tablet eingeben
+7. Büro-Oberfläche als Admin: unter »Geräte« das Wandtablet registrieren → **QR-Code** mit dem Tablet scannen
+   (App beim ersten Start: »QR-Code scannen«); unter »Personen / PIN« die PINs einrichten – nur der Admin darf das
+
+## Abläufe in der App
+
+| Gerät | Anmeldung | Ablauf |
+|---|---|---|
+| Eigenes Handy (Monteur, z. B. m.brenner) | einmal Windows-Konto | Meine Anforderungen → Neue Anforderung in 4 Schritten (Projekt vorbelegt, Artikel mit − / +, Foto, Prüfen) → Detail mit Verlauf, »Fehlteile nachfordern« |
+| Wandtablet | Profilkachel (alle aus GG_MatApp_Monteur/Lager vorgegeben) + PIN; neue Personen: »Zugang anfragen« → Ticket beim Admin | Lager: **Bestellungen** (vom Büro freigegeben) auswählen → **Zu packen** → gepackt → **Gepackt** → geliefert; Monteur: wie am Handy |
+| Büro-PC | Windows-Anmeldung im Browser | Eingang → prüfen → freigeben / ablehnen / Rückfrage; Admin: Geräte (QR-Code), Personen / PIN, Tickets |
 
 ## Betriebsskripte (B3.8, `infra/skripte/`)
 

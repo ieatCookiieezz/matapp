@@ -86,6 +86,10 @@ public static class AnforderungEndpunkte
                 ErfasstVon = a.Erfasser == null ? null : a.Erfasser.Anzeigename,
                 a.ErstelltAm, a.EingegangenAm, a.BenoetigtBis, a.Bemerkung, a.Version,
                 Positionen = a.Positionen.Count,
+                // Kurztext für die Karte in der App (»OSB-Platte, Schrauben«). Kein Take() hier:
+                // MariaDB kennt kein OUTER APPLY – die App zeigt die ersten drei.
+                Artikel = a.Positionen.OrderBy(p => p.PositionNr).Select(p => p.Artikel == null ? p.Freitext : p.Artikel.Bezeichnung).ToList(),
+                UebernommenVon = a.Uebernehmer == null ? null : a.Uebernehmer.Anzeigename,
                 Fotos = a.Fotos.Count,
                 Ueberfaellig = a.BenoetigtBis < heute && (a.Status == Angefordert || a.Status == Rueckfrage || a.Status == Freigegeben || a.Status == Gepackt),
                 LetzteAenderung = a.Historie.Max(h => (DateTime?)h.GeaendertAm),
@@ -112,6 +116,7 @@ public static class AnforderungEndpunkte
                 a.ErstelltAm, a.EingegangenAm, a.BenoetigtBis, a.Bemerkung,
                 FreigegebenVon = a.Freigeber == null ? null : a.Freigeber.Anzeigename,
                 a.FreigegebenAm, a.Begruendung,
+                UebernommenVon = a.Uebernehmer == null ? null : a.Uebernehmer.Anzeigename, a.UebernommenAm,
                 Positionen = a.Positionen.OrderBy(p => p.PositionNr).Select(p => new
                 {
                     p.Id, Nr = p.PositionNr, p.ArtikelId,

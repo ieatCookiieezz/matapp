@@ -117,6 +117,64 @@ public static class Ui
         return new VerticalStackLayout { Children = { g, StatusChip(status) } };
     }
 
+    // ---------------------------------------------------------------
+    // Handy-Ansicht nach der Vorlage »Montage: Anfordern in vier Schritten«
+    // (weißer Grund, Karten mit grauem Rand, helle Hauptaktion mit blauem Rand)
+    // ---------------------------------------------------------------
+    public static readonly Color Akzent = Color.FromArgb("#2563EB");
+    public static readonly Color AkzentHell = Color.FromArgb("#DCE8FD");
+    public static readonly Color Segment = Color.FromArgb("#D9DDE3");
+    public static readonly Color Rand = Color.FromArgb("#9AA3AE");
+    public static readonly Color Orange = Color.FromArgb("#E3A008");
+
+    /// <summary>Balken aus Segmenten, die ersten <paramref name="voll"/> blau (Status bzw. Schritt).</summary>
+    public static View Balken(int voll, int anzahl, double hoehe = 12)
+    {
+        var g = new Grid { ColumnSpacing = 8, HeightRequest = hoehe, Margin = new(0, 4) };
+        for (var i = 0; i < anzahl; i++)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            g.Add(new Border
+            {
+                BackgroundColor = i < voll ? Akzent : Segment, StrokeThickness = 0,
+                StrokeShape = new RoundRectangle { CornerRadius = hoehe / 2 },
+            }, i, 0);
+        }
+        return g;
+    }
+
+    /// <summary>Wie weit eine Anforderung auf dem Weg Angefordert → Abgeschlossen ist (0–5).</summary>
+    public static int Stufe(string status) => status switch
+    {
+        "ANGEFORDERT" or "RUECKFRAGE" => 1,
+        "FREIGEGEBEN" => 2, "GEPACKT" => 3, "GELIEFERT" => 4, "ABGESCHLOSSEN" => 5,
+        _ => 0,
+    };
+
+    /// <summary>Karte im Stil der Vorlage (heller Rand, runde Ecken, großer Innenabstand).</summary>
+    public static Border Kachel(View inhalt, Color? rand = null) => new()
+    {
+        Content = inhalt, Stroke = rand ?? Rand, StrokeThickness = rand is null ? 1.5 : 3,
+        StrokeShape = new RoundRectangle { CornerRadius = 14 }, BackgroundColor = Colors.White,
+        Padding = new(18, 14), Margin = new(0, 0, 0, 14),
+    };
+
+    /// <summary>Große Hauptaktion: hellblau mit blauem Rand (»+ Neue Anforderung«, »Weiter«).</summary>
+    public static Button Gross(string t, Func<Task> klick)
+    {
+        var b = Knopf(t, klick, AkzentHell, Text, true);
+        b.BorderColor = Akzent; b.BorderWidth = 3; b.CornerRadius = 14; b.MinimumHeightRequest = 72; b.FontSize = 22;
+        return b;
+    }
+
+    /// <summary>Zweitaktion: weiß mit grauem Rand (»Zurück«, »Fehlteile nachfordern«).</summary>
+    public static Button Rahmen(string t, Func<Task> klick)
+    {
+        var b = Knopf(t, klick, Colors.White, Text);
+        b.BorderColor = Rand; b.BorderWidth = 2; b.CornerRadius = 14; b.MinimumHeightRequest = 72; b.FontSize = 22;
+        return b;
+    }
+
     public static string Menge(decimal m) => m.ToString("0.##");
     public static string Datum(DateOnly? d) => d?.ToString("dd.MM.yyyy") ?? "–";
     public static string Zeit(DateTime d) => d.ToLocalTime().ToString("dd.MM. HH:mm");

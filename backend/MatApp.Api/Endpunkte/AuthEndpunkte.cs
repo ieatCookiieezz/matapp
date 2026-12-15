@@ -31,7 +31,7 @@ public static class AuthEndpunkte
 
         var me = api.MapGroup("/me").WithTags("Anmeldung").RequireAuthorization();
         me.MapGet("", Ich).WithSummary("Eigener Name und Rollen; bestimmt die Startseite");
-        me.MapPut("/pin", PinSetzen).WithSummary("Eigene PIN (4–6 Ziffern) festlegen oder ändern");
+        me.MapPut("/pin", PinSetzen).WithSummary("Entfallen: Die PIN richtet nur der Administrator ein (PUT /benutzer/{id}/pin) – antwortet 403");
     }
 
     private static async Task<IResult> Ausgeben(BenutzerDienst bd, TokenDienst td, AdKonto ad)
@@ -88,20 +88,19 @@ public static class AuthEndpunkte
         });
     }
 
-    private static async Task<IResult> PinSetzen(ClaimsPrincipal u, MatAppDb db, PinEingabe e)
+    /// <summary>null = PIN in Ordnung, sonst die Meldung für die Oberfläche.</summary>
+    public static string? PinFehler(string? pin)
     {
-        if (u.IstPinSitzung()) return Fehler.Verboten("Die PIN wird nach der Anmeldung mit dem Windows-Konto festgelegt.");
-        if (!PinHasher.IstGueltig(e.Pin)) return Fehler.Eingabe("Die PIN besteht aus 4 bis 6 Ziffern.");
-        if (e.Pin.Distinct().Count() == 1 || "0123456789".Contains(e.Pin) || "9876543210".Contains(e.Pin))
-            return Fehler.Eingabe("Die PIN ist zu einfach (keine 1111 oder 1234).");
-        var b = await db.Benutzer.FirstAsync(x => x.Id == u.BenutzerId());
-        b.PinHash = PinHasher.Hash(e.Pin);
-        b.PinFehlversuche = 0;
-        b.PinGesperrtBis = null;
-        b.PinGesperrt = false;
-        await db.SaveChangesAsync();
-        return Results.Ok(new { meldung = "PIN gespeichert." });
+        if (pin is null || !PinHasher.IstGueltig(pin)) return "Die PIN besteht aus 4 bis 6 Ziffern.";
+        if (pin.Distinct().Count() == 1 || "0123456789".Contains(pin) || "9876543210".Contains(pin))
+            return "Die PIN ist zu einfach (keine 1111 oder 1234).";
+        return null;
     }
+
+    // Seit 15.12.2026 richtet nur der Administrator PINs ein (PUT /benutzer/{id}/pin).
+    // Der alte Weg antwortet mit einem Hinweis, damit ältere App-Fassungen ihn anzeigen.
+    private static IResult PinSetzen() =>
+        Fehler.Verboten("Die PIN richtet der Administrator ein (Büro-Oberfläche → Personen / PIN). Bitte dort ein Ticket stellen.");
 
     // -----------------------------------------------------------------
     // Wandtablet: Gerätetoken im Header + Profil + PIN (A2 Kap. 1.2, 4.2)

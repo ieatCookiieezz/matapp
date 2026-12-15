@@ -132,7 +132,8 @@ if (-not (Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq $z
             Https = @{ Url = 'https://*:443'; Certificate = @{ Subject = $HostName; Store = 'My'; Location = 'LocalMachine'; AllowInvalid = $true } }
         }
     }
-    MatApp = @{ Domaene = $domaene }
+    # AppServer: steht im QR-Code für die Wandtablets (Android löst ».local« nicht über den DC auf → IP)
+    MatApp = @{ Domaene = $domaene; AppServer = "https://$ip" }
 } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $MatAppRoot 'app\appsettings.Production.json') -Encoding UTF8
 Write-Protokoll "HTTPS: https://$HostName (Port 443), lokal http://localhost:5080" OK
 

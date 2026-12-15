@@ -49,6 +49,51 @@ public static class StammdatenEndpunkte
             .WithSummary("Personen mit Rollen und PIN-Zustand (rolle=MONTEUR für »erfassen für«)");
         ben.MapPost("/{id:int}/pin-entsperren", PinEntsperren).RequireAuthorization(p => p.RequireRole(Rollen.Buero, Rollen.Admin))
             .WithSummary("PIN-Sperre aufheben (Büro, Admin)");
+        // PIN richtet nur der Administrator ein oder ändert sie
+        ben.MapPut("/{id:int}/pin", PinVergeben).RequireAuthorization(p => p.RequireRole(Rollen.Admin))
+            .WithSummary("PIN (4–6 Ziffern) für eine Person festlegen oder ändern (nur Admin, nicht per PIN-Sitzung)");
+        ben.MapDelete("/{id:int}/pin", PinEntfernen).RequireAuthorization(p => p.RequireRole(Rollen.Admin))
+            .WithSummary("PIN einer Person entfernen – Profil am Wandtablet ist dann gesperrt (nur Admin)");
+        ben.MapPost("/abgleichen", Abgleichen).RequireAuthorization(p => p.RequireRole(Rollen.Admin))
+            .WithSummary("Personen aus den AD-Gruppen GG_MatApp_* sofort übernehmen (läuft sonst alle 15 min)");
+    }
+
+    private static async Task<IResult> PinVergeben(ClaimsPrincipal u, MatAppDb db, int id, PinEingabe e)
+    {
+        if (u.IstPinSitzung()) return Fehler.Verboten();
+        var fehler = AuthEndpunkte.PinFehler(e.Pin);
+        if (fehler is not null) return Fehler.Eingabe(fehler);
+        var b = await db.Benutzer.FirstOrDefaultAsync(x => x.Id == (uint)id && x.Aktiv);
+        if (b is null) return Fehler.NichtGefunden("Person nicht gefunden.");
+        b.PinHash = PinHasher.Hash(e.Pin);
+        b.PinFehlversuche = 0;
+        b.PinGesperrtBis = null;
+        b.PinGesperrt = false;
+        await db.SaveChangesAsync();
+        return Results.Ok(new { b.Id, meldung = $"PIN für {b.Anzeigename} gespeichert." });
+    }
+
+    private static async Task<IResult> PinEntfernen(ClaimsPrincipal u, MatAppDb db, int id)
+    {
+        if (u.IstPinSitzung()) return Fehler.Verboten();
+        var b = await db.Benutzer.FindAsync((uint)id);
+        if (b is null) return Fehler.NichtGefunden("Person nicht gefunden.");
+        b.PinHash = null;
+        b.PinFehlversuche = 0;
+        b.PinGesperrtBis = null;
+        b.PinGesperrt = false;
+        await db.SaveChangesAsync();
+        return Results.Ok(new { b.Id, meldung = $"PIN von {b.Anzeigename} entfernt." });
+    }
+
+    private static async Task<IResult> Abgleichen(BenutzerDienst bd, AdDienst ad)
+    {
+        try
+        {
+            var (personen, aktiv) = await bd.AdAbgleichAsync(ad);
+            return Results.Ok(new { personen, aktiv, meldung = $"{personen} Personen aus dem AD übernommen ({aktiv} aktiv)." });
+        }
+        catch (AdNichtErreichbarException) { return Fehler.Antwort(503, "Active Directory nicht erreichbar.", "AD"); }
     }
 
     private static bool PreiseSichtbar(ClaimsPrincipal u) => u.HatRolle(Rollen.Buero, Rollen.GF) && !u.IstPinSitzung();

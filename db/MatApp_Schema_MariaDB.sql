@@ -8,6 +8,8 @@
 -- Datum : 09.12.2026 (Stand: Profil + PIN am Wandtablet)
 --         14.12.2026: PIN-Sperre in zwei Stufen, erfasst_von,
 --                     Vier-Augen-Prüfung bei der Freigabe (A2 Kap. 4.2)
+--         15.12.2026: Lager übernimmt Bestellungen (uebernommen_von),
+--                     Zugangsanfragen vom Wandtablet (zugangsanfrage)
 -- Hinweis: Alle Personen und Projekte sind frei erfunden.
 -- =====================================================================
 
@@ -126,12 +128,15 @@ CREATE TABLE anforderung (
     bemerkung       VARCHAR(500) NULL,
     freigegeben_von INT UNSIGNED NULL,
     freigegeben_am  DATETIME     NULL,
+    uebernommen_von INT UNSIGNED NULL,               -- Lagerist hat die Bestellung übernommen (»Zu packen«)
+    uebernommen_am  DATETIME     NULL,
     begruendung     VARCHAR(500) NULL,               -- Ablehnung oder Stornierung
     version         INT UNSIGNED NOT NULL DEFAULT 1, -- optimistische Sperre (HTTP 409)
     CONSTRAINT fk_anf_projekt  FOREIGN KEY (projekt_id)      REFERENCES projekt(id),
     CONSTRAINT fk_anf_von      FOREIGN KEY (angefordert_von) REFERENCES benutzer(id),
     CONSTRAINT fk_anf_erfasst  FOREIGN KEY (erfasst_von)     REFERENCES benutzer(id),
     CONSTRAINT fk_anf_freigabe FOREIGN KEY (freigegeben_von) REFERENCES benutzer(id),
+    CONSTRAINT fk_anf_uebernommen FOREIGN KEY (uebernommen_von) REFERENCES benutzer(id),
     -- Vier-Augen-Prinzip (A2 Kap. 4.2, A31): Wer angefordert oder erfasst hat,
     -- darf nicht freigeben. Die API prüft das zuerst; die Datenbank ist die
     -- zweite Sicherung, falls die API einen Fehler hat.
@@ -140,6 +145,24 @@ CREATE TABLE anforderung (
         OR (freigegeben_von <> angefordert_von
             AND (erfasst_von IS NULL OR freigegeben_von <> erfasst_von))),
     INDEX ix_anf_status (status, benoetigt_bis)
+) ENGINE=InnoDB;
+
+-- Zugangsanfragen (Tickets): Wer am Wandtablet noch kein Profil hat,
+-- fragt den Zugang beim Administrator an.
+CREATE TABLE zugangsanfrage (
+    id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name          VARCHAR(100) NOT NULL,
+    rolle_wunsch  ENUM('MONTEUR','LAGER') NULL,
+    nachricht     VARCHAR(500) NULL,
+    geraet_id     SMALLINT UNSIGNED NULL,
+    erstellt_am   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status        ENUM('OFFEN','ERLEDIGT','ABGELEHNT') NOT NULL DEFAULT 'OFFEN',
+    erledigt_von  INT UNSIGNED NULL,
+    erledigt_am   DATETIME     NULL,
+    antwort       VARCHAR(500) NULL,
+    CONSTRAINT fk_za_geraet  FOREIGN KEY (geraet_id)    REFERENCES geraet(id),
+    CONSTRAINT fk_za_admin   FOREIGN KEY (erledigt_von) REFERENCES benutzer(id),
+    INDEX ix_za_status (status, erstellt_am)
 ) ENGINE=InnoDB;
 
 CREATE TABLE anforderung_position (
