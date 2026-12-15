@@ -240,7 +240,8 @@ public class NeuSeite : ContentPage
         _artikel = await App.Speicher.ArtikelAsync();
         // Baustelle vorbelegen (Vorlage: »Projekt wählen – Baustelle vorbelegt«)
         var projekte = await App.Speicher.ProjekteAsync();
-        var vorId = _vorlage?.ProjektId ?? (Preferences.Default.ContainsKey(ProjektSchluessel) ? (uint?)Preferences.Default.Get(ProjektSchluessel, 0) : null);
+        // Preferences kennt kein uint → als long gespeichert
+        var vorId = _vorlage?.ProjektId ?? (Preferences.Default.ContainsKey(ProjektSchluessel) ? (uint?)Preferences.Default.Get(ProjektSchluessel, 0L) : null);
         if (vorId is { } id && projekte.FirstOrDefault(p => p.Id == id) is { } vp) { _projekt = vp; _projektGewaehlt = true; }
         if (_vorlage is not null) _schritt = 2;   // Nachforderung: Baustelle steht fest, gleich zu den Artikeln
         await ZeigenAsync();
@@ -486,7 +487,8 @@ public class NeuSeite : ContentPage
         foreach (var f in _fotos)
             await App.Speicher.SpeichernAsync(new AusgangFoto { Id = f.Id.ToString(), AnforderungId = _id.ToString(), Pfad = f.Pfad, Sha256 = f.Sha, AufgenommenAm = f.Zeit });
         foreach (var p in _pos.Where(p => p.ArtikelId is not null)) await App.Speicher.ArtikelVerwendetAsync(p.ArtikelId!.Value);
-        if (_projekt is not null) Preferences.Default.Set(ProjektSchluessel, _projekt.Id);
+        // Baustelle fürs nächste Mal vorbelegen – nur Komfort, darf das Senden nie aufhalten
+        if (_projekt is not null) try { Preferences.Default.Set(ProjektSchluessel, (long)_projekt.Id); } catch { }
 
         Rueckmeldung();
         await Navigation.PopToRootAsync();

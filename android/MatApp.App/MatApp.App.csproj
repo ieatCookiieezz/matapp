@@ -17,8 +17,8 @@
 
 		<ApplicationTitle>Holzbau Rheingau</ApplicationTitle>
 		<ApplicationId>de.holzbaurheingau.matapp</ApplicationId>
-		<ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
-		<ApplicationVersion>2</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0.2</ApplicationDisplayVersion>
+		<ApplicationVersion>3</ApplicationVersion>
 
 		<!-- Android 8.0 und neuer; Release als .apk statt .aab (A2 Kap. 8.2) -->
 		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
