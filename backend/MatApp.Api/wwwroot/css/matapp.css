@@ -14,7 +14,8 @@ h2 { font-size: 1.15rem; margin: 1.2rem 0 .5rem; }
 h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
 
 header.kopf { display: flex; align-items: center; gap: 1rem; background: var(--blau); color: #fff; padding: .55rem 1rem; }
-header.kopf .logo { font-weight: 700; font-size: 1.1rem; }
+header.kopf .logo { font-weight: 700; font-size: 1.1rem; color: #fff; text-decoration: none; }
+header.kopf a.logo:hover, header.kopf a.logo:focus-visible { text-decoration: underline; }
 header.kopf .wer { margin-left: auto; font-size: .93rem; }
 header.kopf button { background: transparent; color: #fff; border: 1px solid #fff9; }
 

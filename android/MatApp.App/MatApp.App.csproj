@@ -15,7 +15,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 
-		<ApplicationTitle>MatApp</ApplicationTitle>
+		<ApplicationTitle>Holzbau Rheingau</ApplicationTitle>
 		<ApplicationId>de.holzbaurheingau.matapp</ApplicationId>
 		<ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>

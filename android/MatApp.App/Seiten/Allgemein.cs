@@ -15,7 +15,7 @@ public class LadeSeite : ContentPage
             VerticalOptions = LayoutOptions.Center, Spacing = 12,
             Children =
             {
-                new Label { Text = "MatApp", FontSize = 36, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, HorizontalOptions = LayoutOptions.Center },
+                new Label { Text = "Holzbau Rheingau", FontSize = 32, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, HorizontalOptions = LayoutOptions.Center },
                 new Label { Text = "Materialanforderung", FontSize = 18, TextColor = Colors.White, HorizontalOptions = LayoutOptions.Center },
                 new ActivityIndicator { IsRunning = true, Color = Colors.White },
             },
@@ -50,7 +50,8 @@ public class AnmeldeSeite : ContentPage
                 Padding = 20, Spacing = 10,
                 Children =
                 {
-                    Titel("MatApp"),
+                    Titel("Holzbau Rheingau"),
+                    Klein("Materialanforderung"),
                     Klein("Mit Ihrem Windows-Konto anmelden. Das Handy bleibt danach angemeldet; Schutz über die Displaysperre."),
                     L("Windows-Benutzername", 16, Grau), _benutzer,
                     L("Windows-Kennwort", 16, Grau), _kennwort,
