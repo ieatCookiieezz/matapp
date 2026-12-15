@@ -142,6 +142,25 @@ api.MapGet("/health", async (MatAppDb db, IConfiguration c) =>
     }, statusCode: ok ? 200 : 503);
 }).AllowAnonymous().WithTags("Betrieb").WithSummary("Zustand für die Überwachung (ohne Anmeldung)");
 
+// Absturzmeldungen der Android-App (ohne Anmeldung, die App ist dabei ja abgestürzt).
+// Begrenzt auf 32 KB je Meldung und 60 Meldungen je Stunde; landet in logs\app-abstuerze.log.
+var absturzZeiten = new System.Collections.Concurrent.ConcurrentQueue<DateTime>();
+var absturzSperre = new object();
+api.MapPost("/absturz", async (HttpRequest req, ILogger<Program> log) =>
+{
+    while (absturzZeiten.TryPeek(out var t) && t < DateTime.Now.AddHours(-1)) absturzZeiten.TryDequeue(out _);
+    if (absturzZeiten.Count >= 60) return Results.StatusCode(429);
+    absturzZeiten.Enqueue(DateTime.Now);
+    using var leser = new StreamReader(req.Body);
+    var puffer = new char[32 * 1024];
+    var n = await leser.ReadBlockAsync(puffer, 0, puffer.Length);
+    var text = new string(puffer, 0, n).Replace("\0", "");
+    var zeile = $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} von {req.HttpContext.Connection.RemoteIpAddress}{Environment.NewLine}{text}{Environment.NewLine}";
+    lock (absturzSperre) File.AppendAllText(Path.Combine(logOrdner, "app-abstuerze.log"), zeile);
+    log.LogWarning("Absturzmeldung der App von {Ip} ({Laenge} Zeichen)", req.HttpContext.Connection.RemoteIpAddress, n);
+    return Results.Ok();
+}).AllowAnonymous().WithTags("Betrieb").WithSummary("Absturzbericht der Android-App (Text, höchstens 32 KB)");
+
 AuthEndpunkte.Map(api);
 StammdatenEndpunkte.Map(api);
 AnforderungEndpunkte.Map(api);
