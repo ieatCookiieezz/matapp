@@ -152,12 +152,21 @@ public static class AuthEndpunkte
         catch (AdNichtErreichbarException) { return Fehler.Antwort(503, "Anmeldeserver nicht erreichbar.", "AD"); }
         if (konto is null || !konto.Aktiv) return Fehler.Antwort(401, "Windows-Konto gesperrt.", "KONTO_GESPERRT");
         var (_, rollen) = await bd.AbgleichenAsync(konto);
-        if (!rollen.Contains(Rollen.Lager)) return Fehler.Antwort(403, "Keine Rolle Lager.", "KEINE_ROLLE");
+        // Am Wandhandy nur die Rollen, die dort eine Ansicht haben. Büro/GF/Admin bleiben
+        // dem Windows-Konto vorbehalten – eine PIN öffnet nie Büro-Rechte.
+        var pinRollen = rollen.Where(r => r is Rollen.Monteur or Rollen.Lager).ToArray();
+        if (pinRollen.Length == 0) return Fehler.Antwort(403, "Am Wandhandy nur für Monteur oder Lager.", "KEINE_ROLLE");
 
         b.PinFehlversuche = 0;
         b.PinGesperrtBis = null;
         await db.SaveChangesAsync();
-        var (token, ablauf) = td.Ausstellen(b.Id, b.AdLogin, b.Anzeigename, new[] { Rollen.Lager }, "pin", geraet.Id);
-        return Results.Ok(new { token, ablauf, benutzer = new { b.Id, name = b.Anzeigename }, abmeldenNachSekunden = 120 });
+        var monteur = pinRollen.Contains(Rollen.Monteur);
+        var (token, ablauf) = td.Ausstellen(b.Id, b.AdLogin, b.Anzeigename, pinRollen, "pin", geraet.Id,
+            monteur ? td.Optionen.MinutenPinMonteur : td.Optionen.MinutenPin);
+        return Results.Ok(new
+        {
+            token, ablauf, benutzer = new { b.Id, name = b.Anzeigename }, rollen = pinRollen,
+            abmeldenNachSekunden = monteur ? 300 : 120,
+        });
     }
 }

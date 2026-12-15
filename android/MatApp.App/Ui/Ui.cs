@@ -21,6 +21,9 @@ public static class Ui
     public static double Grundschrift { get; set; } = 18;
     public static double Haupthoehe { get; set; } = 64;
 
+    /// <summary>Wird bei jedem Tippen auf einen Knopf aufgerufen (Leerlauf-Abmeldung am Wandhandy).</summary>
+    public static Action? Aktivitaet { get; set; }
+
     // Status wie in der Weboberfläche (wwwroot/js/gemeinsam.js)
     public static readonly Dictionary<string, (string Text, string Symbol, Color Farbe)> Status = new()
     {
@@ -60,6 +63,7 @@ public static class Ui
         b.Clicked += async (_, _) =>
         {
             if (!b.IsEnabled) return;
+            Aktivitaet?.Invoke();
             b.IsEnabled = false;
             try { await klick(); }
             catch (Exception ex) { await Hinweis(b, ex.Message); }

@@ -5,7 +5,7 @@ namespace MatApp.App;
 
 /// <summary>
 /// Eine App, zwei Startseiten (Systemarchitektur 1.1):
-///   als Wandtablet eingerichtet → Lager (Profilkacheln)
+///   als Wandtablet eingerichtet → Profilkacheln (Monteur und Lager, PIN)
 ///   mit AD-Konto angemeldet     → Monteur (Liste der eigenen Anforderungen)
 ///   sonst                       → Anmeldung
 /// </summary>
@@ -65,8 +65,13 @@ public partial class App : Application
         Preferences.Default.Set("tokenAblauf", a.Ablauf);
     }
 
+    /// <summary>Als Wandhandy/Wandtablet eingerichtet: mehrere Personen, Anmeldung per Profilkachel + PIN.</summary>
+    public static bool Wandmodus => !string.IsNullOrEmpty(Api.GeraeteToken);
+
     public static async Task AbmeldenAsync()
     {
+        // Am Wandhandy: PIN-Sitzung beenden, zurück zur Profilauswahl (das Gerät bleibt eingerichtet)
+        if (Wandmodus) { LagerSitzung.Abmelden(); return; }
         Api.Token = null;
         Ich = null;
         SecureStorage.Default.Remove("token");

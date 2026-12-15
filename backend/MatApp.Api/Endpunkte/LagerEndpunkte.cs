@@ -30,7 +30,7 @@ public static class LagerEndpunkte
         g.MapPost("/{id:int}/token", NeuesToken).RequireAuthorization(p => p.RequireRole(Rollen.Admin))
             .WithSummary("Neues Gerätetoken ausstellen und Gerät wieder aktivieren");
         g.MapGet("/profile", Profile).AllowAnonymous()
-            .WithSummary("Wandtablet (Header X-Geraete-Token): Profilkacheln der Personen mit Rolle Lager");
+            .WithSummary("Wandtablet (Header X-Geraete-Token): Profilkacheln der Personen mit Rolle Lager oder Monteur");
     }
 
     private static async Task<IResult> Packliste(MatAppDb db, ClaimsPrincipal u, string? status)
@@ -135,11 +135,12 @@ public static class LagerEndpunkte
             return Fehler.Antwort(401, "Dieses Gerät ist nicht (mehr) registriert.", "GERAET");
         var jetzt = DateTime.Now;
         var profile = await db.Benutzer.AsNoTracking()
-            .Where(b => b.Aktiv && b.Rollen.Any(r => r.Rolle!.Name == Rollen.Lager))
+            .Where(b => b.Aktiv && b.Rollen.Any(r => r.Rolle!.Name == Rollen.Lager || r.Rolle!.Name == Rollen.Monteur))
             .OrderBy(b => b.Anzeigename)
             .Select(b => new
             {
                 b.Id, Name = b.Anzeigename, PinGesetzt = b.PinHash != null,
+                Rollen = b.Rollen.Where(r => r.Rolle!.Name == Rollen.Lager || r.Rolle!.Name == Rollen.Monteur).Select(r => r.Rolle!.Name).ToList(),
                 Gesperrt = b.PinGesperrt, PauseBis = b.PinGesperrtBis > jetzt ? b.PinGesperrtBis : null,
             })
             .ToListAsync();

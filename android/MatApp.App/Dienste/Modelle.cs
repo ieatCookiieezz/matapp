@@ -32,9 +32,10 @@ public record AnforderungSenden(uint? ProjektId, DateOnly? BenoetigtBis, string 
     DateTime ErstelltAm, List<PositionSenden> Positionen);
 
 // Wandtablet
-public record ProfilDto(uint Id, string Name, bool PinGesetzt, bool Gesperrt, DateTime? PauseBis);
+// Wandhandy: Monteure und Lager melden sich per Profilkachel + PIN an (Rollen nur MONTEUR/LAGER)
+public record ProfilDto(uint Id, string Name, bool PinGesetzt, bool Gesperrt, DateTime? PauseBis, List<string>? Rollen = null);
 public record ProfileAntwort(string Geraet, List<ProfilDto> Profile);
-public record PinAntwort(string Token, DateTime Ablauf, PersonKurz Benutzer, int AbmeldenNachSekunden);
+public record PinAntwort(string Token, DateTime Ablauf, PersonKurz Benutzer, int AbmeldenNachSekunden, List<string>? Rollen = null);
 public record PackPosition(uint Id, int Nr, string? Artikel, string? ArtikelNr, decimal Menge, decimal? MengeGepackt, string Einheit, string Lagerort);
 public record PackAnforderung(Guid Id, uint Nr, string Status, string Dringlichkeit, DateOnly? BenoetigtBis, uint Version,
     string? Bemerkung, bool Ueberfaellig, string? Projekt, string? Baustelle, string Fuer, DateTime? GepacktAm, List<PackPosition> Positionen);

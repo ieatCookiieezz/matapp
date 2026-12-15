@@ -43,7 +43,8 @@ public static class AnforderungEndpunkte
     {
         if (u.HatRolle(Rollen.Buero, Rollen.GF) && !u.IstPinSitzung()) return q;
         var ich = u.BenutzerId();
-        var monteur = u.HatRolle(Rollen.Monteur) && !u.IstPinSitzung();
+        // Monteur sieht nur eigene – auch am Wandhandy per PIN (dort trägt das Token nur Monteur/Lager)
+        var monteur = u.HatRolle(Rollen.Monteur);
         var lager = u.HatRolle(Rollen.Lager);
         return q.Where(a => (monteur && a.AngefordertVon == ich)
                          || (lager && (a.Status == Freigegeben || a.Status == Gepackt)));
@@ -150,7 +151,7 @@ public static class AnforderungEndpunkte
     // -----------------------------------------------------------------
     private static async Task<IResult> Speichern(MatAppDb db, ClaimsPrincipal u, Guid id, AnforderungEingabe e)
     {
-        if (u.IstPinSitzung()) return Fehler.Verboten("Am Wandtablet werden keine Anforderungen erfasst.");
+        if (u.IstPinSitzung() && !u.HatRolle(Rollen.Monteur)) return Fehler.Verboten("Am Wandhandy erfassen nur Monteure Anforderungen.");
         var ich = u.BenutzerId();
         var istBuero = u.HatRolle(Rollen.Buero);
         var istMonteur = u.HatRolle(Rollen.Monteur);
@@ -335,7 +336,7 @@ public static class AnforderungEndpunkte
     // -----------------------------------------------------------------
     private static async Task<IResult> NachrichtSenden(MatAppDb db, ClaimsPrincipal u, Guid id, NachrichtEingabe e)
     {
-        if (u.IstPinSitzung() || !u.HatRolle(Rollen.Monteur, Rollen.Buero, Rollen.GF))
+        if (!u.HatRolle(Rollen.Monteur, Rollen.Buero, Rollen.GF))
             return Fehler.Verboten("Nachrichten schreiben Monteur und Büro.");
         var a = await Sichtbar(db.Anforderung, u).FirstOrDefaultAsync(x => x.Id == id);
         if (a is null) return Fehler.NichtGefunden("Anforderung nicht gefunden.");
@@ -369,7 +370,7 @@ public static class AnforderungEndpunkte
 
     private static async Task<IResult> FotoHochladen(MatAppDb db, ClaimsPrincipal u, Guid id, HttpRequest req, IConfiguration cfg)
     {
-        if (u.IstPinSitzung() || !u.HatRolle(Rollen.Monteur, Rollen.Buero)) return Fehler.Verboten("Fotos hängt der Monteur an.");
+        if (!u.HatRolle(Rollen.Monteur, Rollen.Buero)) return Fehler.Verboten("Fotos hängt der Monteur an.");
         var a = await Sichtbar(db.Anforderung, u).FirstOrDefaultAsync(x => x.Id == id);
         if (a is null) return Fehler.NichtGefunden("Anforderung nicht gefunden.");
         if (!req.HasFormContentType) return Fehler.Eingabe("Bitte als multipart/form-data senden.");

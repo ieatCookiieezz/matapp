@@ -17,7 +17,7 @@ public static class StatusRegeln
     private static bool BueroOderGf(ClaimsPrincipal u) => u.HatRolle(Rollen.Buero, Rollen.GF) && !u.IstPinSitzung();
     private static bool Buero(ClaimsPrincipal u) => u.HatRolle(Rollen.Buero) && !u.IstPinSitzung();
     private static bool EigeneMonteur(ClaimsPrincipal u, Anforderung a) =>
-        u.HatRolle(Rollen.Monteur) && !u.IstPinSitzung() && a.AngefordertVon == u.BenutzerId();
+        u.HatRolle(Rollen.Monteur) && a.AngefordertVon == u.BenutzerId();   // auch per PIN am Wandhandy
     private static bool LagerAmTablet(ClaimsPrincipal u) => u.HatRolle(Rollen.Lager) && u.IstPinSitzung();
 
     private static readonly Dictionary<string, Regel> Regeln = new()

@@ -83,9 +83,9 @@ public class ApiClient
     // ---- Anforderungen (Monteur) ----
     public async Task<List<AnforderungKurz>> AnforderungenAsync() => await Lesen<List<AnforderungKurz>>(await Senden(HttpMethod.Get, "/anforderungen"));
     public async Task<AnforderungDetail> DetailAsync(Guid id) => await Lesen<AnforderungDetail>(await Senden(HttpMethod.Get, $"/anforderungen/{id}"));
-    public async Task<AnforderungDetail> AnforderungSpeichernAsync(Guid id, AnforderungSenden a) =>
-        await Lesen<AnforderungDetail>(await Senden(HttpMethod.Put, $"/anforderungen/{id}", Als(a)));
-    public async Task FotoHochladenAsync(Guid anforderung, Guid fotoId, string pfad, string sha256, DateTime aufgenommen)
+    public async Task<AnforderungDetail> AnforderungSpeichernAsync(Guid id, AnforderungSenden a, string? token = null) =>
+        await Lesen<AnforderungDetail>(await Senden(HttpMethod.Put, $"/anforderungen/{id}", Als(a), token));
+    public async Task FotoHochladenAsync(Guid anforderung, Guid fotoId, string pfad, string sha256, DateTime aufgenommen, string? token = null)
     {
         using var form = new MultipartFormDataContent();
         var datei = new ByteArrayContent(await File.ReadAllBytesAsync(pfad));
@@ -94,7 +94,7 @@ public class ApiClient
         form.Add(new StringContent(fotoId.ToString()), "fotoId");
         form.Add(new StringContent(sha256), "sha256");
         form.Add(new StringContent(aufgenommen.ToUniversalTime().ToString("o")), "aufgenommenAm");
-        await Senden(HttpMethod.Post, $"/anforderungen/{anforderung}/fotos", form);
+        await Senden(HttpMethod.Post, $"/anforderungen/{anforderung}/fotos", form, token);
     }
     public async Task<AnforderungDetail> NachrichtAsync(Guid id, string text) =>
         await Lesen<AnforderungDetail>(await Senden(HttpMethod.Post, $"/anforderungen/{id}/nachrichten", Als(new { text })));

@@ -149,7 +149,7 @@ public class KontoSeite : ContentPage
                 Children =
                 {
                     Titel($"Hallo {App.Ich?.Name}"),
-                    L("Die Lager-Ansicht läuft auf dem Wandtablet. Dort tippen Sie Ihre Profilkachel an und geben Ihre PIN ein."),
+                    L("Am Wandhandy tippen Sie Ihre Profilkachel an und geben nur noch Ihre PIN ein."),
                     L("Neue PIN (4–6 Ziffern)", 16, Grau), p1,
                     L("PIN wiederholen", 16, Grau), p2,
                     Haupt("PIN speichern", async () =>

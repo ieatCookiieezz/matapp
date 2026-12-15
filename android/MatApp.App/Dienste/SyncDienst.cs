@@ -31,11 +31,16 @@ public class SyncDienst(ApiClient api, Speicher speicher)
 
     public async Task SendenAsync()
     {
-        if (string.IsNullOrEmpty(api.Token)) return;
+        // Token und Person festhalten: Meldet sich am Wandhandy inzwischen jemand anderes an,
+        // gehen die Einträge trotzdem mit der Anmeldung dessen raus, der sie erfasst hat.
+        var token = api.Token;
+        var ich = App.Ich?.Id;
+        if (string.IsNullOrEmpty(token)) return;
         if (!await _sperre.WaitAsync(0)) return;   // läuft schon
         try
         {
-            foreach (var e in (await speicher.AusgangAsync()).Where(x => x.Zustand != "ANGEKOMMEN").OrderBy(x => x.ErstelltAm))
+            // Nur Einträge der angemeldeten Person – am Wandhandy nie unter fremdem Namen senden
+            foreach (var e in (await speicher.AusgangAsync(ich)).Where(x => x.Zustand != "ANGEKOMMEN").OrderBy(x => x.ErstelltAm))
             {
                 try
                 {
@@ -45,14 +50,14 @@ public class SyncDienst(ApiClient api, Speicher speicher)
                         e.Zustand = "SENDET"; e.LetzterFehler = null;
                         await speicher.SpeichernAsync(e); Geaendert?.Invoke();
                         var daten = JsonSerializer.Deserialize<AnforderungSenden>(e.Json, ApiClient.Json)!;
-                        var antwort = await api.AnforderungSpeichernAsync(id, daten);
+                        var antwort = await api.AnforderungSpeichernAsync(id, daten, token);
                         e.Nr = antwort.Nr;
                         e.Zustand = "FOTOS";
                         await speicher.SpeichernAsync(e);
                     }
                     foreach (var f in (await speicher.FotosAsync(e.Id)).Where(f => !f.Gesendet))
                     {
-                        await api.FotoHochladenAsync(id, Guid.Parse(f.Id), f.Pfad, f.Sha256, f.AufgenommenAm);
+                        await api.FotoHochladenAsync(id, Guid.Parse(f.Id), f.Pfad, f.Sha256, f.AufgenommenAm, token);
                         f.Gesendet = true;
                         await speicher.SpeichernAsync(f);
                     }

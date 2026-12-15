@@ -4,8 +4,10 @@ using static MatApp.App.Ui.Ui;
 namespace MatApp.App.Seiten;
 
 // =====================================================================
-// Lager (Wandtablet, Querformat, Kiosk): Profilkachel → PIN → Packliste
-// Abmeldung nach 2 min ohne Eingabe oder nach »gepackt« (A24)
+// Wandhandy/Wandtablet (mehrere Personen an einem Gerät):
+//   Profilkachel → PIN → Packliste (Lager) bzw. Monteur-Ansicht (Monteur)
+// Lager: Abmeldung nach 2 min ohne Eingabe oder nach »gepackt« (A24)
+// Monteur: Abmeldung nach 5 min ohne Eingabe oder bei Ablauf der PIN-Sitzung
 // =====================================================================
 
 internal static class LagerSitzung
@@ -15,6 +17,11 @@ internal static class LagerSitzung
     public static DateTime LetzteEingabe = DateTime.Now;
     public static TimeSpan Leerlauf = TimeSpan.FromSeconds(120);
 
+    // Monteur-Sitzung am Wandhandy (Token liegt in App.Api.Token, nur im Speicher)
+    private static DateTime _monteurAblauf = DateTime.MinValue;
+    private static IDispatcherTimer? _wache;
+    public static bool MonteurAngemeldet => _monteurAblauf > DateTime.MinValue;
+
     /// <summary>Gepufferte Meldungen, falls das WLAN kurz weg ist (A2 Kap. 6.2).</summary>
     public static readonly List<(Guid Id, uint Nr, string Status, uint Version, string Token)> Ausstehend = new();
 
@@ -23,7 +30,37 @@ internal static class LagerSitzung
     public static void Abmelden()
     {
         Token = null; Name = "";
+        // Monteur-Sitzung beenden: nichts von der Person bleibt angemeldet
+        _wache?.Stop();
+        _monteurAblauf = DateTime.MinValue;
+        App.Api.Token = null;
+        App.Ich = null;
         App.WurzelSetzen(new ProfilSeite());
+    }
+
+    /// <summary>Monteur per PIN angemeldet: Monteur-Ansicht zeigen, Leerlauf überwachen.</summary>
+    public static void MonteurStarten(PinAntwort r, List<string> rollen)
+    {
+        App.Api.Token = r.Token;
+        App.Ich = new BenutzerInfo(r.Benutzer.Id, "", r.Benutzer.Name, rollen, true);
+        Name = r.Benutzer.Name;
+        Leerlauf = TimeSpan.FromSeconds(Math.Max(r.AbmeldenNachSekunden, 120));
+        _monteurAblauf = r.Ablauf.ToLocalTime();
+        Eingabe();
+        if (_wache is null)
+        {
+            _wache = Application.Current!.Dispatcher.CreateTimer();
+            _wache.Interval = TimeSpan.FromSeconds(10);
+            _wache.Tick += (_, _) =>
+            {
+                if (!MonteurAngemeldet) { _wache.Stop(); return; }
+                // 30 s Puffer vor Ablauf des Tokens; unvollständige Eingaben gehen dabei verloren,
+                // bereits »gesendete« liegen im Ausgang und gehen bei der nächsten PIN-Anmeldung raus.
+                if (DateTime.Now - LetzteEingabe > Leerlauf || DateTime.Now > _monteurAblauf.AddSeconds(-30)) Abmelden();
+            };
+        }
+        _wache.Start();
+        App.WurzelSetzen(new MonteurListeSeite());
     }
 
     public static async Task NachsendenAsync()
@@ -38,6 +75,7 @@ internal static class LagerSitzung
 
     public static void TabletModus()
     {
+        Ui.Ui.Aktivitaet = Eingabe;  // jedes Tippen auf einen Knopf zählt als Eingabe
         DeviceDisplay.Current.KeepScreenOn = true;
         Ui.Ui.Grundschrift = 20;     // Packliste aus 1 m lesbar
         Ui.Ui.Haupthoehe = 72;       // 72 dp Tippflächen
@@ -57,7 +95,7 @@ public class ProfilSeite : ContentPage
     public ProfilSeite()
     {
         LagerSitzung.TabletModus();
-        Title = "Lager – wer packt?";
+        Title = "Wer bist du?";
         BackgroundColor = Hinter;
         ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () =>
         {
@@ -118,10 +156,11 @@ public class ProfilSeite : ContentPage
         foreach (var pr in p.Profile)
         {
             var zusatz = !pr.PinGesetzt ? "keine PIN" : pr.Gesperrt ? "✕ gesperrt" : pr.PauseBis is { } bis ? $"⏸ bis {bis:HH:mm}" : "";
+            var rolle = string.Join(" · ", (pr.Rollen ?? new()).Select(r => r == "MONTEUR" ? "Monteur" : r == "LAGER" ? "Lager" : r));
             var knopf = new Button
             {
-                Text = pr.Name + (zusatz.Length > 0 ? "\n" + zusatz : ""),
-                FontSize = 24, FontAttributes = FontAttributes.Bold, WidthRequest = 240, HeightRequest = 150, Margin = 12,
+                Text = pr.Name + (rolle.Length > 0 ? "\n" + rolle : "") + (zusatz.Length > 0 ? "\n" + zusatz : ""),
+                FontSize = 24, FontAttributes = FontAttributes.Bold, WidthRequest = 240, HeightRequest = 170, Margin = 12,
                 BackgroundColor = pr.Gesperrt || !pr.PinGesetzt ? Color.FromArgb("#E3E6EA") : Blau,
                 TextColor = pr.Gesperrt || !pr.PinGesetzt ? Grau : Colors.White, CornerRadius = 14,
             };
@@ -132,7 +171,7 @@ public class ProfilSeite : ContentPage
             };
             _kacheln.Add(knopf);
         }
-        if (p.Profile.Count == 0) _kacheln.Add(L("Keine Personen mit Rolle Lager (AD-Gruppe GG_MatApp_Lager).", farbe: Grau));
+        if (p.Profile.Count == 0) _kacheln.Add(L("Keine Personen mit Rolle Monteur oder Lager (AD-Gruppen GG_MatApp_Monteur / GG_MatApp_Lager). Jede Person meldet sich einmal mit dem Windows-Konto an und legt eine PIN fest.", farbe: Grau));
     }
 }
 
@@ -189,11 +228,19 @@ public class PinSeite : ContentPage
         try
         {
             var r = await App.Api.PinAnmeldenAsync(_profil.Id, _pin);
+            Rueckmeldung();
+            var rollen = r.Rollen ?? new() { "LAGER" };   // ältere Server kennen nur Lager
+            const string monteur = "Material anfordern (Monteur)", lager = "Packliste (Lager)";
+            var ansicht = rollen.Contains("MONTEUR") && rollen.Contains("LAGER")
+                ? await DisplayActionSheetAsync($"Hallo {r.Benutzer.Name} – was möchtest du?", "Abbrechen", null, monteur, lager)
+                : rollen.Contains("MONTEUR") ? monteur : lager;
+            if (ansicht is not (monteur or lager)) { _pin = ""; Zeichnen(); return; }
+            if (ansicht == monteur) { LagerSitzung.MonteurStarten(r, rollen); return; }
+
             LagerSitzung.Token = r.Token;
             LagerSitzung.Name = r.Benutzer.Name;
-            LagerSitzung.Leerlauf = TimeSpan.FromSeconds(r.AbmeldenNachSekunden);
+            LagerSitzung.Leerlauf = TimeSpan.FromSeconds(120);   // Packliste: 2 min ohne Eingabe (A24)
             LagerSitzung.Eingabe();
-            Rueckmeldung();
             App.WurzelSetzen(new PacklisteSeite());
         }
         catch (ApiFehler f)

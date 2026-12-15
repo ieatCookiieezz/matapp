@@ -37,7 +37,7 @@ Spalte „Genutzt von“: **B** = Büro-Oberfläche im Browser (`wwwroot/buero.h
 | POST | `/auth/token` | alle (ohne Token) | B, M | AD-Benutzer + Kennwort prüfen, Token (12 h) ausgeben. Body `{benutzername, kennwort}` |
 | GET | `/auth/windows` | Windows-Anmeldung (Negotiate) | B | Automatische Anmeldung am Büro-PC per Kerberos/NTLM, gibt Token aus |
 | POST | `/auth/erneuern` | alle mit AD-Token | B, M | Token erneuern, AD-Gruppen neu lesen |
-| POST | `/auth/pin` | Wandtablet (Header `X-Geraete-Token`) | L | Profil + PIN prüfen → Token (10 min, Rolle LAGER, Gerät). Body `{benutzerId, pin}`. 5 Fehlversuche → 5 min Pause, 10 → gesperrt |
+| POST | `/auth/pin` | Wandtablet (Header `X-Geraete-Token`) | L | Profil + PIN prüfen → Token mit den Rollen MONTEUR und/oder LAGER (nie Büro/GF/Admin), Gerät; 10 min (Lager) bzw. 20 min (Monteur), Antwort enthält `rollen`. Body `{benutzerId, pin}`. 5 Fehlversuche → 5 min Pause, 10 → gesperrt |
 | GET | `/me` | alle | B | eigener Name, Rollen, PIN gesetzt?, Startseite |
 | PUT | `/me/pin` | alle mit AD-Token | B, M | eigene PIN (4–6 Ziffern) festlegen. Body `{pin}` |
 
@@ -101,7 +101,7 @@ zusätzlich CHECK-Constraint `ck_anf_vier_augen` in der Datenbank).
 | Methode | Pfad | Rollen | Genutzt von | Zweck |
 |---|---|---|---|---|
 | GET | `/packliste?status=FREIGEGEBEN\|GEPACKT` | LAGER (nur PIN-Sitzung) | L | Packliste mit Lagerort je Position, »eilig« oben |
-| GET | `/geraete/profile` | Wandtablet (Header `X-Geraete-Token`) | L | Profilkacheln der Personen mit Rolle LAGER (PIN gesetzt/gesperrt) |
+| GET | `/geraete/profile` | Wandtablet (Header `X-Geraete-Token`) | L | Profilkacheln der Personen mit Rolle LAGER oder MONTEUR (`rollen`, PIN gesetzt/gesperrt) |
 | GET | `/geraete` | ADMIN | B | registrierte Geräte |
 | POST | `/geraete` | ADMIN | B | Wandtablet registrieren → `geraeteToken` (nur einmal angezeigt; gespeichert wird SHA-256) |
 | POST | `/geraete/{id}/sperren` | ADMIN | B | Gerät sperren – alle Sitzungen sofort ungültig |

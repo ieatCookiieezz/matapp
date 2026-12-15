@@ -15,6 +15,8 @@ public class TokenOptionen
     public int MinutenAd { get; set; } = 12 * 60;
     /// <summary>Gültigkeit einer PIN-Sitzung am Wandtablet; die Oberfläche meldet nach 2 min Leerlauf ab.</summary>
     public int MinutenPin { get; set; } = 10;
+    /// <summary>PIN-Sitzung eines Monteurs am Wandhandy (Anforderung mit Foto erfassen dauert länger); die App meldet nach 5 min Leerlauf ab.</summary>
+    public int MinutenPinMonteur { get; set; } = 20;
 }
 
 /// <summary>Claim-Namen im Token.</summary>
@@ -34,9 +36,9 @@ public class TokenDienst(TokenOptionen opt)
     public TokenOptionen Optionen => opt;
 
     public (string token, DateTime ablauf) Ausstellen(uint benutzerId, string login, string name,
-        IEnumerable<string> rollen, string art, ushort? geraetId = null)
+        IEnumerable<string> rollen, string art, ushort? geraetId = null, int? minuten = null)
     {
-        var ablauf = DateTime.UtcNow.AddMinutes(art == "pin" ? opt.MinutenPin : opt.MinutenAd);
+        var ablauf = DateTime.UtcNow.AddMinutes(minuten ?? (art == "pin" ? opt.MinutenPin : opt.MinutenAd));
         var claims = new List<Claim>
         {
             new(Claims.BenutzerId, benutzerId.ToString()),

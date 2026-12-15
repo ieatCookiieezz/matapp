@@ -20,6 +20,9 @@ public class AusgangEintrag
     public uint? Nr { get; set; }
     public string? LetzterFehler { get; set; }
     public string Kurztext { get; set; } = "";
+    /// <summary>Wer die Anforderung erfasst hat. Am Wandhandy (mehrere Personen) wird nur mit
+    /// dessen Anmeldung gesendet; null = ältere Einträge vom persönlichen Handy.</summary>
+    public uint? BenutzerId { get; set; }
 }
 
 public class AusgangFoto
@@ -84,6 +87,9 @@ public class Speicher
 
     // ---- Ausgang ----
     public Task<List<AusgangEintrag>> AusgangAsync() => _db.Table<AusgangEintrag>().OrderByDescending(a => a.ErstelltAm).ToListAsync();
+    /// <summary>Ausgang einer Person (plus ältere Einträge ohne Zuordnung).</summary>
+    public async Task<List<AusgangEintrag>> AusgangAsync(uint? benutzerId) =>
+        (await AusgangAsync()).Where(a => a.BenutzerId is null || a.BenutzerId == benutzerId).ToList();
     public Task<List<AusgangFoto>> FotosAsync(string anforderungId) => _db.Table<AusgangFoto>().Where(f => f.AnforderungId == anforderungId).ToListAsync();
     public Task SpeichernAsync(AusgangEintrag e) => _db.InsertOrReplaceAsync(e);
     public Task SpeichernAsync(AusgangFoto f) => _db.InsertOrReplaceAsync(f);

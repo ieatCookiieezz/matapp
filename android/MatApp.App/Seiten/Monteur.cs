@@ -20,14 +20,24 @@ public class MonteurListeSeite : ContentPage
 
     public MonteurListeSeite()
     {
-        Title = "Meine Anforderungen";
         BackgroundColor = Hinter;
-        ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
-        ToolbarItems.Add(new ToolbarItem("Abmelden", null, async () =>
+        if (App.Wandmodus)
         {
-            if (await DisplayAlertAsync("Abmelden?", "Noch nicht gesendete Anforderungen bleiben auf dem Handy und werden nach der nächsten Anmeldung gesendet.", "Abmelden", "Abbrechen"))
-                await App.AbmeldenAsync();
-        }, ToolbarItemOrder.Secondary));
+            // Wandhandy: Name im Titel, Abmelden immer sichtbar, keine Einstellungen (nur Admin über die Profilseite)
+            Title = $"Anforderungen – {App.Ich?.Name}";
+            ToolbarItems.Add(new ToolbarItem("Abmelden", null, () => LagerSitzung.Abmelden()));
+        }
+        else
+        {
+            Title = "Meine Anforderungen";
+            ToolbarItems.Add(new ToolbarItem("PIN fürs Wandhandy", null, async () => await Navigation.PushAsync(new KontoSeite()), ToolbarItemOrder.Secondary));
+            ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
+            ToolbarItems.Add(new ToolbarItem("Abmelden", null, async () =>
+            {
+                if (await DisplayAlertAsync("Abmelden?", "Noch nicht gesendete Anforderungen bleiben auf dem Handy und werden nach der nächsten Anmeldung gesendet.", "Abmelden", "Abbrechen"))
+                    await App.AbmeldenAsync();
+            }, ToolbarItemOrder.Secondary));
+        }
 
         _refresh = new RefreshView { Content = new ScrollView { Content = new VerticalStackLayout { Padding = new(14, 10), Children = { _netz, _stand, _liste } } } };
         _refresh.Refreshing += async (_, _) => { await LadenAsync(); _refresh.IsRefreshing = false; };
@@ -39,18 +49,25 @@ public class MonteurListeSeite : ContentPage
         g.Add(_refresh, 0, 0);
         g.Add(neu, 0, 1);
         Content = g;
-
-        App.Sync.Geaendert += () => MainThread.BeginInvokeOnMainThread(async () => await ZeichnenAsync());
-        App.Sync.Angekommen += nr => MainThread.BeginInvokeOnMainThread(() =>
-        {
-            Rueckmeldung();
-            _ = DisplayAlertAsync("Im Büro angekommen", $"Ihre Anforderung Nr. {nr} ist im Büro angekommen.", "OK");
-        });
     }
+
+    // Nur die sichtbare Seite hört zu – am Wandhandy entstehen pro Anmeldung neue Seiten
+    private void SyncGeaendert() => MainThread.BeginInvokeOnMainThread(async () => await ZeichnenAsync());
+    private void SyncAngekommen(uint nr) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        Rueckmeldung();
+        _ = DisplayAlertAsync("Im Büro angekommen", $"Ihre Anforderung Nr. {nr} ist im Büro angekommen.", "OK");
+    });
+
+    private string ListeSchluessel => App.Wandmodus ? $"liste-{App.Ich?.Id}" : "liste";
 
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        if (App.Ich is null) return;   // inzwischen abgemeldet
+        LagerSitzung.Eingabe();
+        App.Sync.Geaendert -= SyncGeaendert; App.Sync.Geaendert += SyncGeaendert;
+        App.Sync.Angekommen -= SyncAngekommen; App.Sync.Angekommen += SyncAngekommen;
         App.Sync.Starten();
         await ZeichnenAsync();
         await LadenAsync();
@@ -61,21 +78,28 @@ public class MonteurListeSeite : ContentPage
             _timer.Tick += async (_, _) => await LadenAsync();
         }
         _timer.Start();
-        // Token regelmäßig erneuern (liest die AD-Gruppen neu)
-        if (Preferences.Default.Get("tokenAblauf", DateTime.MaxValue) < DateTime.UtcNow.AddHours(6))
+        // Token regelmäßig erneuern (liest die AD-Gruppen neu) – PIN-Sitzungen am Wandhandy werden nicht erneuert
+        if (!App.Wandmodus && Preferences.Default.Get("tokenAblauf", DateTime.MaxValue) < DateTime.UtcNow.AddHours(6))
         {
             try { await App.AnmeldungSpeichernAsync(await App.Api.ErneuernAsync()); } catch (ApiFehler f) when (f.Status == 401) { await App.AbmeldenAsync(); } catch { }
         }
     }
 
-    protected override void OnDisappearing() { base.OnDisappearing(); _timer?.Stop(); }
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        _timer?.Stop();
+        App.Sync.Geaendert -= SyncGeaendert;
+        App.Sync.Angekommen -= SyncAngekommen;
+    }
 
     private async Task LadenAsync()
     {
+        if (App.Ich is null) return;
         try
         {
             var liste = await App.Api.AnforderungenAsync();
-            await App.Speicher.StandSetzenAsync("liste", liste);
+            await App.Speicher.StandSetzenAsync(ListeSchluessel, liste);
             _netz.IsVisible = false;
             _ = App.Sync.StammdatenAsync();
             await App.Sync.SendenAsync();
@@ -88,8 +112,9 @@ public class MonteurListeSeite : ContentPage
 
     private async Task ZeichnenAsync()
     {
-        var (liste, stand) = await App.Speicher.StandAsync<List<AnforderungKurz>>("liste");
-        var ausgang = await App.Speicher.AusgangAsync();
+        if (App.Ich is null) return;
+        var (liste, stand) = await App.Speicher.StandAsync<List<AnforderungKurz>>(ListeSchluessel);
+        var ausgang = await App.Speicher.AusgangAsync(App.Ich.Id);
         _liste.Children.Clear();
         _stand.Text = stand is null ? "Noch kein Stand vom Server." : $"Stand {stand:HH:mm} Uhr – zum Aktualisieren nach unten ziehen";
 
@@ -272,7 +297,7 @@ public class NeuSeite : ContentPage
             }
         }
 
-        suche.TextChanged += (_, _) => TrefferZeigen();
+        suche.TextChanged += (_, _) => { Aktivitaet?.Invoke(); TrefferZeigen(); };
         TrefferZeigen(); PositionenZeigen();
         if (_artikel.Count == 0) treffer.Add(L("Artikelliste noch nicht geladen (kein Netz). Freitext ist möglich.", 16, Rot));
         return new VerticalStackLayout { Padding = 14, Spacing = 8, Children = { L("Ihre Positionen", fett: true), positionen, suche, treffer } };
@@ -308,6 +333,7 @@ public class NeuSeite : ContentPage
         if (!MediaPicker.Default.IsCaptureSupported) { _fehler.Text = "Dieses Gerät hat keine Kamera."; return; }
         if (await Permissions.RequestAsync<Permissions.Camera>() != PermissionStatus.Granted) { _fehler.Text = "Ohne Kamera-Berechtigung kein Foto. Bitte in den Android-Einstellungen erlauben."; return; }
         var foto = await MediaPicker.Default.CapturePhotoAsync();
+        Aktivitaet?.Invoke();   // Zeit in der Kamera zählt nicht als Leerlauf
         if (foto is null) return;
 
         var id = Guid.NewGuid();
@@ -333,7 +359,7 @@ public class NeuSeite : ContentPage
         var bis = new DatePicker { Date = _bis, MinimumDate = DateTime.Today, FontSize = 18, Format = "dd.MM.yyyy" };
         bis.DateSelected += (_, e) => _bis = e.NewDate ?? _bis;
         var bem = new Editor { Text = _bemerkung, Placeholder = "z. B. Anlieferung an den Hintereingang", FontSize = 18, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 500 };
-        bem.TextChanged += (_, e) => _bemerkung = e.NewTextValue;
+        bem.TextChanged += (_, e) => { Aktivitaet?.Invoke(); _bemerkung = e.NewTextValue; };
 
         var liste = new VerticalStackLayout { Spacing = 2 };
         foreach (var p in _pos) liste.Add(L($"• {Menge(p.Menge)} {p.Einheit} {p.Text}"));
@@ -361,7 +387,7 @@ public class NeuSeite : ContentPage
             string.IsNullOrWhiteSpace(_bemerkung) ? null : _bemerkung.Trim(), DateTime.Now,
             _pos.Select(p => new PositionSenden(p.ArtikelId, p.ArtikelId is null ? p.Text : null, p.Menge)).ToList());
         var kurz = $"{(_projekt is null ? "ohne Projekt" : _projekt.ProjektNr + " " + _projekt.BaustelleOrt)} · {_pos.Count} Position(en)";
-        await App.Speicher.SpeichernAsync(new AusgangEintrag { Id = _id.ToString(), Json = JsonSerializer.Serialize(daten, ApiClient.Json), ErstelltAm = DateTime.Now, Kurztext = kurz });
+        await App.Speicher.SpeichernAsync(new AusgangEintrag { Id = _id.ToString(), Json = JsonSerializer.Serialize(daten, ApiClient.Json), ErstelltAm = DateTime.Now, Kurztext = kurz, BenutzerId = App.Ich?.Id });
         foreach (var f in _fotos)
             await App.Speicher.SpeichernAsync(new AusgangFoto { Id = f.Id.ToString(), AnforderungId = _id.ToString(), Pfad = f.Pfad, Sha256 = f.Sha, AufgenommenAm = f.Zeit });
         foreach (var p in _pos.Where(p => p.ArtikelId is not null)) await App.Speicher.ArtikelVerwendetAsync(p.ArtikelId!.Value);
@@ -430,6 +456,7 @@ public class DetailSeite : ContentPage
         if (a.Status is "ANGEFORDERT" or "RUECKFRAGE" or "FREIGEGEBEN" or "GEPACKT")
         {
             var antwort = new Editor { Placeholder = a.Status == "RUECKFRAGE" ? "Antwort an das Büro" : "Nachricht an das Büro", FontSize = 18, AutoSize = EditorAutoSizeOption.TextChanges, MaxLength = 1000 };
+            antwort.TextChanged += (_, _) => Aktivitaet?.Invoke();
             _inhalt.Add(antwort);
             _inhalt.Add(Haupt(a.Status == "RUECKFRAGE" ? "Antwort senden" : "Nachricht senden", async () =>
             {
