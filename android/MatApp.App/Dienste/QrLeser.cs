@@ -38,26 +38,46 @@ public static class QrLeser
     public static string? AusFoto(string pfad)
     {
 #if ANDROID
-        // Groß genug für den Code, klein genug für das Handy: längste Seite ≤ 1600 px
+        // Höchstens ~3200 px laden (Speicher), dann in mehreren Größen und als
+        // Bildausschnitt suchen: Fotos vom Bildschirm haben Moiré, hohe Kamera-
+        // auflösungen machen die Module zu groß bzw. das Rauschen zu stark.
         var opt = new Android.Graphics.BitmapFactory.Options { InJustDecodeBounds = true };
         Android.Graphics.BitmapFactory.DecodeFile(pfad, opt);
         var faktor = 1;
-        while (Math.Max(opt.OutWidth, opt.OutHeight) / faktor > 1600) faktor *= 2;
+        while (Math.Max(opt.OutWidth, opt.OutHeight) / faktor > 3200) faktor *= 2;
         using var bild = Android.Graphics.BitmapFactory.DecodeFile(pfad, new Android.Graphics.BitmapFactory.Options { InSampleSize = faktor });
         if (bild is null) return null;
-
-        int b = bild.Width, h = bild.Height;
-        var pixel = new int[b * h];
-        bild.GetPixels(pixel, 0, b, 0, 0, b, h);
-        var bytes = new byte[pixel.Length * 4];
-        Buffer.BlockCopy(pixel, 0, bytes, 0, bytes.Length);   // ARGB-Int, little endian → B,G,R,A
 
         var leser = new BarcodeReaderGeneric
         {
             AutoRotate = true,
             Options = new DecodingOptions { PossibleFormats = new[] { BarcodeFormat.QR_CODE }, TryHarder = true, TryInverted = true },
         };
-        return leser.Decode(new RGBLuminanceSource(bytes, b, h, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
+        string? Lesen(Android.Graphics.Bitmap bm)
+        {
+            int b = bm.Width, h = bm.Height;
+            var pixel = new int[b * h];
+            bm.GetPixels(pixel, 0, b, 0, 0, b, h);
+            var bytes = new byte[pixel.Length * 4];
+            Buffer.BlockCopy(pixel, 0, bytes, 0, bytes.Length);   // ARGB-Int, little endian → B,G,R,A
+            return leser.Decode(new RGBLuminanceSource(bytes, b, h, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
+        }
+        string? Skaliert(Android.Graphics.Bitmap quelle, int laengsteSeite)
+        {
+            var f = (double)laengsteSeite / Math.Max(quelle.Width, quelle.Height);
+            if (f >= 1) return Lesen(quelle);
+            using var klein = Android.Graphics.Bitmap.CreateScaledBitmap(quelle, (int)(quelle.Width * f), (int)(quelle.Height * f), true)!;
+            return Lesen(klein);
+        }
+
+        foreach (var groesse in new[] { 1200, 800, 1800, 600, 2600 })
+            if (Skaliert(bild, groesse) is { } t) return t;
+        // mittlerer Ausschnitt (der Code füllt das Foto oft nicht aus)
+        int bw = bild.Width * 3 / 5, bh = bild.Height * 3 / 5;
+        using var mitte = Android.Graphics.Bitmap.CreateBitmap(bild, (bild.Width - bw) / 2, (bild.Height - bh) / 2, bw, bh)!;
+        foreach (var groesse in new[] { 1000, 700, 1500 })
+            if (Skaliert(mitte, groesse) is { } t) return t;
+        return null;
 #else
         return null;
 #endif

@@ -41,9 +41,12 @@ public class EinrichtenSeite : ContentPage
     private readonly Label _meldung = L("", 18, Rot);
     private readonly Entry _token = new() { Placeholder = "Gerätetoken", FontSize = 18, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, IsVisible = false };
     private readonly Button _tokenOk;
+    private string? _link;
 
-    public EinrichtenSeite()
+    /// <param name="link">matapp://einrichten…, wenn die Kamera-App den QR-Code an die App übergeben hat</param>
+    public EinrichtenSeite(string? link = null)
     {
+        _link = link;
         Title = "Gerät einrichten";
         BackgroundColor = Colors.White;
         ToolbarItems.Add(new ToolbarItem("Einstellungen", null, async () => await Navigation.PushAsync(new EinstellungenSeite()), ToolbarItemOrder.Secondary));
@@ -69,7 +72,8 @@ public class EinrichtenSeite : ContentPage
                         Children =
                         {
                             L("Wandtablet (Lager / Werkstatt)", 21, fett: true),
-                            L("Der Administrator zeigt in der Büro-Oberfläche unter »Geräte« einen QR-Code an. Diesen hier fotografieren.", 18, Grau),
+                            L("Der Administrator zeigt in der Büro-Oberfläche unter »Geräte« einen QR-Code an.", 18, Grau),
+                            L("Am einfachsten: mit der normalen Kamera-App scannen und auf den Link tippen – die App richtet sich dann selbst ein. Oder hier den Code fotografieren:", 18, Grau),
                             Gross("📷  QR-Code scannen", ScannenAsync),
                             manuell, _token, _tokenOk,
                         },
@@ -89,6 +93,26 @@ public class EinrichtenSeite : ContentPage
                 },
             },
         };
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        if (_link is not { } link) return;
+        _link = null;   // nur einmal auswerten
+        var e = QrLeser.Auswerten(link);
+        if (e is null) { _meldung.Text = "Der gescannte Code ist kein gültiger MatApp-Einrichtungscode."; return; }
+        // Nachfragen: ein fremder QR-Code darf das Tablet nicht unbemerkt auf einen anderen Server umstellen
+        var server = e.Server ?? App.Api.Server;
+        var schonEingerichtet = !string.IsNullOrEmpty(App.Api.GeraeteToken);
+        var frage = $"Dieses Gerät als Wandtablet einrichten?\n\nServer: {server}" +
+                    (schonEingerichtet ? "\n\nDie bisherige Einrichtung wird ersetzt." : "");
+        if (!await DisplayAlertAsync("Wandtablet einrichten", frage, "Einrichten", "Abbrechen"))
+        {
+            if (schonEingerichtet) App.WurzelSetzen(new ProfilSeite());
+            return;
+        }
+        await EinrichtenAsync(e);
     }
 
     private async Task ScannenAsync()
@@ -111,6 +135,7 @@ public class EinrichtenSeite : ContentPage
         _meldung.Text = "";
         if (e is null) { _meldung.Text = "Bitte das vollständige Gerätetoken eingeben."; return; }
         var serverVorher = App.Api.Server;
+        var tokenVorher = App.Api.GeraeteToken;
         if (e.Server is not null) App.Api.Server = e.Server;
         App.Api.GeraeteToken = e.Token;
         try
@@ -123,7 +148,7 @@ public class EinrichtenSeite : ContentPage
         }
         catch (ApiFehler f)
         {
-            App.Api.GeraeteToken = null;
+            App.Api.GeraeteToken = tokenVorher;   // bisherige Einrichtung bleibt gültig
             App.Api.Server = serverVorher;
             _meldung.Text = f.Code == "GERAET" ? "Der Code ist nicht (mehr) gültig. Bitte beim Administrator einen neuen QR-Code erzeugen lassen." : f.Message;
         }

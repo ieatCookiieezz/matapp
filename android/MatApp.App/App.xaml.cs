@@ -25,10 +25,31 @@ public partial class App : Application
     protected override Window CreateWindow(IActivationState? activationState) =>
         new(new NavigationPage(new LadeSeite()) { BarBackgroundColor = Ui.Ui.Blau, BarTextColor = Colors.White });
 
+    /// <summary>Einrichtungs-Link (matapp://einrichten…), den die Kamera-App beim Scannen des QR-Codes öffnet.</summary>
+    private static string? _offenerLink;
+    private static bool _gestartet;
+
+    public static void LinkEmpfangen(string link)
+    {
+        _offenerLink = link;
+        // App läuft schon: gleich zur Einrichtung; sonst übernimmt StartseiteZeigenAsync den Link
+        if (_gestartet) MainThread.BeginInvokeOnMainThread(() => WurzelSetzen(new EinrichtenSeite(LinkAbholen())));
+    }
+
+    private static string? LinkAbholen() { var l = _offenerLink; _offenerLink = null; return l; }
+
     /// <summary>Startseite je nach Modus und Anmeldung wählen.</summary>
     public static async Task StartseiteZeigenAsync()
     {
         await Speicher.InitAsync();
+        _gestartet = true;
+        if (LinkAbholen() is { } link)
+        {
+            // gespeichertes Gerätetoken trotzdem laden: schlägt die neue Einrichtung fehl, bleibt die alte
+            Api.GeraeteToken = await SecureStorage.Default.GetAsync("geraetToken");
+            WurzelSetzen(new EinrichtenSeite(link));
+            return;
+        }
         Page start;
         var geraet = await SecureStorage.Default.GetAsync("geraetToken");
         if (!string.IsNullOrEmpty(geraet))

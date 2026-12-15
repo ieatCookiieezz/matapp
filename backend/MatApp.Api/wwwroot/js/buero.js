@@ -513,8 +513,8 @@ async function geraeteSeite() {
   const tokenZeigen = r => {
     $('#gToken').innerHTML = `<div class="karte qr" style="margin-top:.6rem">
       <h3 style="margin-top:0">Wandtablet »${esc(r.bezeichnung)}« einrichten</h3>
-      <ol><li>App auf dem Tablet öffnen → <b>»QR-Code scannen«</b>.</li><li>Diesen Code fotografieren – fertig.</li></ol>
-      <img src="${r.qrCode}" alt="QR-Code zum Einrichten des Wandtablets ${esc(r.bezeichnung)}" style="width:280px;height:280px;image-rendering:pixelated;border:1px solid #c9d1db">
+      <ol><li>Auf dem Tablet die App installieren.</li><li>Diesen Code mit der <b>normalen Kamera-App</b> scannen und auf den Link tippen – die App öffnet sich und richtet das Gerät ein.<br><span class="klein">Alternativ in der App »QR-Code scannen« und den Code fotografieren. Bildschirm hell stellen, Code ganz ins Bild.</span></li></ol>
+      <img src="${r.qrCode}" alt="QR-Code zum Einrichten des Wandtablets ${esc(r.bezeichnung)}" style="width:380px;height:380px;max-width:90vw;max-height:90vw;image-rendering:pixelated;background:#fff;padding:12px;border:1px solid #c9d1db">
       <p class="klein">Der Code wird nur jetzt angezeigt und enthält den Zugang des Geräts – nicht ausdrucken oder weitergeben.
       Ohne Kamera: in der App »Token eingeben« und diesen Text eintragen:<br>
       <code style="user-select:all;word-break:break-all">${esc(r.geraeteToken)}</code></p>

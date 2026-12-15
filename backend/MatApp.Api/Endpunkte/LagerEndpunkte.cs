@@ -140,8 +140,9 @@ public static class LagerEndpunkte
         var server = (cfg["MatApp:AppServer"] is { Length: > 0 } s ? s : $"{req.Scheme}://{req.Host}").TrimEnd('/');
         var inhalt = $"matapp://einrichten?server={Uri.EscapeDataString(server)}&token={Uri.EscapeDataString(token)}";
         using var gen = new QRCoder.QRCodeGenerator();
-        using var daten = gen.CreateQrCode(inhalt, QRCoder.QRCodeGenerator.ECCLevel.M);
-        var png = new QRCoder.PngByteQRCode(daten).GetGraphic(8);
+        // Stufe L = weniger, dafür größere Module – am Bildschirm abfotografiert besser lesbar
+        using var daten = gen.CreateQrCode(inhalt, QRCoder.QRCodeGenerator.ECCLevel.L);
+        var png = new QRCoder.PngByteQRCode(daten).GetGraphic(10);
         return (inhalt, "data:image/png;base64," + Convert.ToBase64String(png));
     }
 
