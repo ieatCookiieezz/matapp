@@ -20,7 +20,9 @@ public class MonteurListeSeite : ContentPage
 {
     private readonly VerticalStackLayout _liste = new() { Spacing = 0 };
     private readonly Label _stand = L("", 16, Grau);
-    private readonly Label _netz = new() { BackgroundColor = Gelb, Padding = 12, FontSize = 17, IsVisible = false, Text = "Kein Netz – neue Anforderungen gehen raus, sobald wieder Empfang da ist." };
+    private const string KeinNetzText = "Kein Netz – neue Anforderungen gehen raus, sobald wieder Empfang da ist.";
+    private readonly Label _netz = new() { BackgroundColor = Gelb, Padding = 12, FontSize = 17, IsVisible = false, Text = KeinNetzText };
+    private string _netzGrund = KeinNetzText;
     private readonly RefreshView _refresh;
     private IDispatcherTimer? _timer;
 
@@ -44,6 +46,9 @@ public class MonteurListeSeite : ContentPage
             }, ToolbarItemOrder.Secondary));
         }
 
+        // Gelber Hinweis antippen → zeigt, was wirklich auf dem Handy gespeichert ist
+        _netz.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new LokalGespeichertSeite())) });
+        ToolbarItems.Add(new ToolbarItem("Auf dem Handy gespeichert", null, async () => await Navigation.PushAsync(new LokalGespeichertSeite()), ToolbarItemOrder.Secondary));
         _refresh = new RefreshView { Content = new ScrollView { Content = new VerticalStackLayout { Padding = new(18, 14), Children = { _netz, _liste, _stand } } } };
         _refresh.Refreshing += async (_, _) => { await LadenAsync(); _refresh.IsRefreshing = false; };
 
@@ -110,8 +115,8 @@ public class MonteurListeSeite : ContentPage
             await App.Sync.SendenAsync();
         }
         catch (ApiFehler f) when (f.Status == 401) { await DisplayAlertAsync("Anmeldung abgelaufen", "Bitte neu anmelden.", "OK"); await App.AbmeldenAsync(); return; }
-        catch (ApiFehler f) when (f.KeinNetz) { _netz.IsVisible = true; }
-        catch (ApiFehler f) { _netz.Text = f.Message; _netz.IsVisible = true; }
+        catch (ApiFehler f) when (f.KeinNetz) { _netzGrund = KeinNetzText; _netz.IsVisible = true; }
+        catch (ApiFehler f) { _netzGrund = f.Message; _netz.IsVisible = true; }
         await ZeichnenAsync();
     }
 
@@ -120,8 +125,13 @@ public class MonteurListeSeite : ContentPage
         if (App.Ich is null) return;
         var (liste, stand) = await App.Speicher.StandAsync<List<AnforderungKurz>>(ListeSchluessel);
         var ausgang = await App.Speicher.AusgangAsync(App.Ich.Id);
+        // Alles Asynchrone vor dem Leeren laden – sonst können sich zwei Neuzeichnungen überlappen
+        var fotoZahl = new Dictionary<string, int>();
+        foreach (var e in ausgang) fotoZahl[e.Id] = (await App.Speicher.FotosAsync(e.Id)).Count;
         _liste.Children.Clear();
         _stand.Text = stand is null ? "Noch kein Stand vom Server." : $"Stand {stand:HH:mm} Uhr · zum Aktualisieren nach unten ziehen";
+        var offen = ausgang.Count(x => x.Zustand != "ANGEKOMMEN");
+        _netz.Text = _netzGrund + (offen > 0 ? $"\n📱 {offen} Anforderung(en) sicher auf dem Handy gespeichert – antippen zum Ansehen." : "");
 
         // Noch nicht angekommen: gelber Punkt »Wartet auf Netz« (Vorlage a, Nr. 1047)
         foreach (var e in ausgang)
@@ -138,8 +148,11 @@ public class MonteurListeSeite : ContentPage
             var inhalt = new VerticalStackLayout { Spacing = 8, Children = { L($"{(e.Nr is { } n ? $"Nr. {n}" : "Neu")} · {e.Ort ?? "Baustelle offen"}", 22, fett: true) } };
             if (!string.IsNullOrEmpty(e.Artikeltext)) inhalt.Add(L(e.Artikeltext, 19, Grau));
             inhalt.Add(zeile);
+            inhalt.Add(L($"📱 Auf dem Handy gespeichert {e.ErstelltAm:dd.MM. HH:mm} Uhr · {fotoZahl[e.Id]} Foto(s)", 16, Grau));
             if (e.LetzterFehler is not null) inhalt.Add(L(e.LetzterFehler, 17, Rot));
-            _liste.Add(Kachel(inhalt));
+            var karte = Kachel(inhalt);
+            karte.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(async () => await Navigation.PushAsync(new LokalGespeichertSeite())) });
+            _liste.Add(karte);
         }
 
         if (liste is null || liste.Count == 0)
@@ -201,6 +214,7 @@ public class NeuSeite : ContentPage
     private readonly Nachforderung? _vorlage;
 
     private readonly ContentView _bereich = new();
+    private readonly ScrollView _scroll = new();
     private readonly Label _schrittText = L("", 19, Grau);
     private readonly ContentView _balken = new();
     private readonly Label _fehler = L("", 18, Rot);
@@ -226,7 +240,8 @@ public class NeuSeite : ContentPage
         var kopf = new VerticalStackLayout { Padding = new(18, 12, 18, 4), Children = { _schrittText, _balken } };
         var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) } };
         g.Add(kopf, 0, 0);
-        g.Add(new ScrollView { Content = _bereich }, 0, 1);
+        _scroll.Content = _bereich;
+        g.Add(_scroll, 0, 1);
         g.Add(new ContentView { Content = _fehler, Padding = new(18, 0) }, 0, 2);
         g.Add(unten, 0, 3);
         Content = g;
@@ -236,8 +251,11 @@ public class NeuSeite : ContentPage
     {
         base.OnAppearing();
         if (_artikel.Count > 0) return;
-        await App.Sync.StammdatenAsync();
+        // Lokale Artikelliste sofort zeigen; nur beim allerersten Mal auf den Server warten.
+        // Ohne Netz hängt der Schritt so nicht bis zum Timeout.
         _artikel = await App.Speicher.ArtikelAsync();
+        if (_artikel.Count == 0) { await App.Sync.StammdatenAsync(); _artikel = await App.Speicher.ArtikelAsync(); }
+        else _ = App.Sync.StammdatenAsync();
         // Baustelle vorbelegen (Vorlage: »Projekt wählen – Baustelle vorbelegt«)
         var projekte = await App.Speicher.ProjekteAsync();
         // Preferences kennt kein uint → als long gespeichert
@@ -261,6 +279,7 @@ public class NeuSeite : ContentPage
 
     private async Task ZeigenAsync()
     {
+        if (_scroll.ScrollY > 0) await _scroll.ScrollToAsync(0, 0, false);   // jeder Schritt beginnt oben
         _schrittText.Text = $"Schritt {_schritt} von 4: {Schritte[_schritt - 1]}";
         _balken.Content = Balken(_schritt, 4);
         _weiter.Text = _schritt == 4 ? "✓ Senden" : "Weiter";
@@ -292,7 +311,10 @@ public class NeuSeite : ContentPage
         return v;
     }
 
-    // ---- Schritt 2: Artikel (Suche, zuletzt verwendet, − Menge +) ----
+    // ---- Schritt 2: Artikel (Suche, zuletzt angefragt, alle Artikel A–Z, − Menge +) ----
+    /// <summary>Deutsche Sortierung (Ä bei A, Groß-/Kleinschreibung egal).</summary>
+    private static readonly StringComparer Alphabet = StringComparer.Create(new System.Globalization.CultureInfo("de-DE"), ignoreCase: true);
+
     private View ArtikelAnsicht()
     {
         var treffer = new VerticalStackLayout { Spacing = 0 };
@@ -302,12 +324,15 @@ public class NeuSeite : ContentPage
 
         void Neuzeichnen()
         {
+            // Beim − / + in der langen Liste an derselben Stelle bleiben (nicht nach oben springen)
+            var y = _scroll.ScrollY;
+            if (y > 0) Dispatcher.Dispatch(async () => await _scroll.ScrollToAsync(0, y, false));
             treffer.Children.Clear();
             karten.Children.Clear();
             var s = suche.Text?.Trim() ?? "";
             if (s.Length >= 2)
             {
-                foreach (var a in _artikel.Where(a => a.Bezeichnung.Contains(s, StringComparison.OrdinalIgnoreCase) || a.ArtikelNr.Contains(s, StringComparison.OrdinalIgnoreCase)).Take(12))
+                foreach (var a in _artikel.Where(a => a.Bezeichnung.Contains(s, StringComparison.OrdinalIgnoreCase) || a.ArtikelNr.Contains(s, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Bezeichnung, Alphabet).Take(12))
                 {
                     var k = Kachel(new Grid
                     {
@@ -324,30 +349,51 @@ public class NeuSeite : ContentPage
                 return;
             }
 
-            // Ausgewählt (z. B. Freitext oder Suche) – dann »Zuletzt verwendet« mit Menge 0
-            var zuletzt = _artikel.Where(a => a.ZuletztVerwendet != null).OrderByDescending(a => a.ZuletztVerwendet).Take(8).ToList();
-            var ausgewaehlt = _pos.Where(p => p.ArtikelId is null || zuletzt.All(z => z.Id != p.ArtikelId)).ToList();
-            if (ausgewaehlt.Count > 0)
+            // Ohne Suche: Freitext-Positionen, »Zuletzt angefragt« und darunter ALLE Artikel A–Z –
+            // so sieht man am Handy (mit Handschuhen) schon vorher, was es gibt, und tippt nur − / +
+            var zuletzt = _artikel.Where(a => a.ZuletztVerwendet != null).OrderByDescending(a => a.ZuletztVerwendet).Take(5).ToList();
+            var freitext = _pos.Where(p => p.ArtikelId is null || _artikel.All(a => a.Id != p.ArtikelId)).ToList();
+            if (freitext.Count > 0)
             {
-                karten.Add(L("Ausgewählt", 19, Grau, true));
-                foreach (var p in ausgewaehlt) karten.Add(MengenKarte(p.Text, p.Einheit, p.Menge, d => Aendern(p, d)));
+                karten.Add(L("Ausgewählt (Freitext)", 19, Grau, true));
+                foreach (var p in freitext) karten.Add(MengenKarte(p.Text, p.Einheit, p.Menge, d => Aendern(p, d)));
             }
             if (zuletzt.Count > 0)
             {
-                karten.Add(L("Zuletzt verwendet", 19, Grau, true));
-                foreach (var a in zuletzt)
-                {
-                    var p = _pos.FirstOrDefault(x => x.ArtikelId == a.Id);
-                    karten.Add(MengenKarte(a.Bezeichnung, a.Einheit, p?.Menge ?? 0, d =>
-                    {
-                        var x = _pos.FirstOrDefault(y => y.ArtikelId == a.Id);
-                        if (x is null && d > 0) { Hinzu(a.Id, a.Bezeichnung, a.Einheit); return; }
-                        if (x is not null) Aendern(x, d);
-                    }));
-                }
+                karten.Add(L("Zuletzt angefragt", 19, Grau, true));
+                foreach (var a in zuletzt) karten.Add(ArtikelKarte(a));
             }
-            if (ausgewaehlt.Count == 0 && zuletzt.Count == 0)
-                karten.Add(L(_artikel.Count == 0 ? "Artikelliste noch nicht geladen (kein Netz). Freitext über die Suche ist möglich." : "Oben suchen (ab 2 Buchstaben) und mit ＋ hinzufügen.", 18, Grau));
+            if (_artikel.Count == 0)
+            {
+                karten.Add(L("Artikelliste noch nicht geladen (kein Netz). Freitext über die Suche ist möglich.", 18, Grau));
+                return;
+            }
+            var gewaehlt = _pos.Count(p => p.ArtikelId is not null);
+            karten.Add(L($"Alle Artikel A–Z ({_artikel.Count}){(gewaehlt > 0 ? $" · {gewaehlt} ausgewählt" : "")}", 19, Grau, true));
+            string? buchstabe = null;
+            foreach (var a in _artikel.OrderBy(a => a.Bezeichnung, Alphabet))
+            {
+                var b = a.Bezeichnung.Length > 0 ? char.ToUpperInvariant(a.Bezeichnung[0]).ToString() : "#";
+                if (b != buchstabe)
+                {
+                    buchstabe = b;
+                    var kopf = L(b, 26, Akzent, true);
+                    kopf.Margin = new(4, 6, 0, 6);
+                    karten.Add(kopf);
+                }
+                karten.Add(ArtikelKarte(a));
+            }
+        }
+
+        View ArtikelKarte(ArtikelCache a)
+        {
+            var p = _pos.FirstOrDefault(x => x.ArtikelId == a.Id);
+            return MengenKarte(a.Bezeichnung, a.Einheit, p?.Menge ?? 0, d =>
+            {
+                var x = _pos.FirstOrDefault(y => y.ArtikelId == a.Id);
+                if (x is null && d > 0) { Hinzu(a.Id, a.Bezeichnung, a.Einheit); return; }
+                if (x is not null) Aendern(x, d);
+            });
         }
 
         void Hinzu(uint id, string text, string einheit)
@@ -664,5 +710,131 @@ public class DetailSeite : ContentPage
             }
         }
         return g;
+    }
+}
+
+// ---------------------------------------------------------------------
+// »Auf dem Handy gespeichert«: zeigt den Ausgang direkt aus der SQLite-
+// Datenbank des Geräts (UA13) – Datei, Einträge, Positionen, Fotodateien.
+// Damit lässt sich vorführen, dass ohne Netz wirklich lokal gespeichert wird:
+// Flugmodus an → Anforderung senden → hier ansehen → App schließen und neu
+// öffnen (Eintrag ist noch da) → Flugmodus aus → geht raus und wird gelöscht.
+// ---------------------------------------------------------------------
+public class LokalGespeichertSeite : ContentPage
+{
+    private readonly VerticalStackLayout _inhalt = new() { Padding = new(18, 12), Spacing = 10 };
+
+    public LokalGespeichertSeite()
+    {
+        Title = "Auf dem Handy gespeichert";
+        BackgroundColor = Colors.White;
+        var refresh = new RefreshView { Content = new ScrollView { Content = _inhalt } };
+        refresh.Command = new Command(async () => { await ZeichnenAsync(); refresh.IsRefreshing = false; });
+        Content = refresh;
+    }
+
+    private void SyncGeaendert() => MainThread.BeginInvokeOnMainThread(async () => await ZeichnenAsync());
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        LagerSitzung.Eingabe();
+        App.Sync.Geaendert -= SyncGeaendert; App.Sync.Geaendert += SyncGeaendert;
+        await ZeichnenAsync();
+    }
+
+    protected override void OnDisappearing() { base.OnDisappearing(); App.Sync.Geaendert -= SyncGeaendert; }
+
+    private static string Groesse(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:N1} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private async Task ZeichnenAsync()
+    {
+        // Erst alles laden, dann neu zeichnen (keine halben Listen bei gleichzeitigen Sync-Meldungen)
+        var ausgang = (await App.Speicher.AusgangAsync(App.Ich?.Id)).OrderBy(e => e.ErstelltAm).ToList();
+        var fotos = new Dictionary<string, List<AusgangFoto>>();
+        foreach (var e in ausgang) fotos[e.Id] = await App.Speicher.FotosAsync(e.Id);
+        var artikel = (await App.Speicher.ArtikelAsync()).ToDictionary(a => a.Id);
+        var db = new FileInfo(Speicher.DbPfad);
+
+        _inhalt.Children.Clear();
+        _inhalt.Add(L("Anforderungen ohne Netz werden zuerst hier auf dem Handy gespeichert (SQLite-Datenbank, Fotos als Dateien). " +
+                      "Sobald wieder Empfang da ist, gehen sie automatisch raus und werden danach vom Handy gelöscht.", 18));
+        _inhalt.Add(Kachel(new VerticalStackLayout
+        {
+            Spacing = 4,
+            Children =
+            {
+                L("Datenbank auf dem Gerät", 19, fett: true),
+                L(db.FullName, 15, Grau),
+                L(db.Exists ? $"{Groesse(db.Length)} · zuletzt geändert {db.LastWriteTime:dd.MM.yyyy HH:mm:ss}" : "noch nicht angelegt", 16, Grau),
+                L($"Verbindung: {Connectivity.Current.NetworkAccess switch { NetworkAccess.Internet => "Netz da", NetworkAccess.None => "kein Netz", _ => "eingeschränkt" }}", 16, Grau),
+            },
+        }));
+
+        if (ausgang.Count == 0)
+        {
+            _inhalt.Add(L("Zurzeit liegt nichts auf dem Handy – alle Anforderungen sind beim Server angekommen.", 19, Gruen, true));
+            return;
+        }
+
+        _inhalt.Add(L($"{ausgang.Count} Anforderung(en) im Ausgang", 21, fett: true));
+        foreach (var e in ausgang)
+        {
+            var zustand = e.Zustand switch
+            {
+                "SENDET" => "wird gerade gesendet",
+                "FOTOS" => $"beim Server angekommen (Nr. {e.Nr}), Fotos werden noch gesendet",
+                "ANGEKOMMEN" => "angekommen, wird gleich vom Handy gelöscht",
+                _ => "wartet auf Netz",
+            };
+            var k = new VerticalStackLayout
+            {
+                Spacing = 4,
+                Children =
+                {
+                    L($"{(e.Nr is { } n ? $"Nr. {n}" : "Neu")} · {e.Ort ?? "Baustelle offen"}", 21, fett: true),
+                    L($"Zustand: {zustand}", 18, e.Zustand == "WARTET" ? Orange : Akzent, true),
+                    L($"Gespeichert am {e.ErstelltAm:dd.MM.yyyy} um {e.ErstelltAm:HH:mm:ss} Uhr", 16, Grau),
+                    L($"ID {e.Id}", 14, Grau),
+                },
+            };
+
+            // Positionen aus den gespeicherten Daten (genau das, was später an den Server geht)
+            try
+            {
+                var daten = JsonSerializer.Deserialize<AnforderungSenden>(e.Json, ApiClient.Json);
+                foreach (var p in daten?.Positionen ?? new())
+                {
+                    var name = p.ArtikelId is { } id && artikel.TryGetValue(id, out var a) ? a.Bezeichnung : p.Freitext ?? $"Artikel {p.ArtikelId}";
+                    k.Add(L($"{Menge(p.Menge)} × {name}", 18));
+                }
+                if (daten is not null) k.Add(L($"benötigt bis {daten.BenoetigtBis:dd.MM.yyyy} · {(daten.Dringlichkeit == "EILIG" ? "⚡ eilig" : "normal")}", 16, Grau));
+            }
+            catch (JsonException) { k.Add(L("Daten nicht lesbar", 16, Rot)); }
+
+            foreach (var f in fotos[e.Id])
+            {
+                var datei = new FileInfo(f.Pfad);
+                k.Add(L($"📷 {datei.Name} · {(datei.Exists ? Groesse(datei.Length) : "Datei fehlt")}{(f.Gesendet ? " · gesendet" : "")}", 15, datei.Exists ? Grau : Rot));
+            }
+            if (e.LetzterFehler is not null) k.Add(L(e.LetzterFehler, 16, Rot));
+
+            // Rohdaten so, wie sie in der Datenbank stehen
+            var roh = L(e.Json, 13, Grau);
+            roh.FontFamily = "monospace";
+            roh.IsVisible = false;
+            var zeigen = Rahmen("Gespeicherte Daten anzeigen", () => { roh.IsVisible = !roh.IsVisible; return Task.CompletedTask; });
+            zeigen.FontSize = 17; zeigen.MinimumHeightRequest = 56;
+            k.Add(zeigen);
+            k.Add(roh);
+            _inhalt.Add(Kachel(k, e.Zustand == "WARTET" ? Orange : null));
+        }
+
+        _inhalt.Add(Gross("⟳ Jetzt senden versuchen", async () =>
+        {
+            LagerSitzung.Eingabe();
+            await App.Sync.SendenAsync();
+            await ZeichnenAsync();
+        }));
     }
 }

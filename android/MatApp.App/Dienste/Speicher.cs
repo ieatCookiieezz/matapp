@@ -69,9 +69,12 @@ public class Speicher
 {
     private readonly SQLiteAsyncConnection _db;
 
+    /// <summary>SQLite-Datei auf dem Gerät (wird in »Auf dem Handy gespeichert« angezeigt).</summary>
+    public static string DbPfad => Path.Combine(FileSystem.AppDataDirectory, "matapp.db3");
+
     public Speicher()
     {
-        _db = new SQLiteAsyncConnection(Path.Combine(FileSystem.AppDataDirectory, "matapp.db3"));
+        _db = new SQLiteAsyncConnection(DbPfad);
     }
 
     public async Task InitAsync()

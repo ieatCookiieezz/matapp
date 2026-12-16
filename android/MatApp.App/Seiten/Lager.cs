@@ -6,7 +6,7 @@ namespace MatApp.App.Seiten;
 // =====================================================================
 // Wandhandy/Wandtablet (mehrere Personen an einem Gerät):
 //   Profilkachel → PIN → Packliste (Lager) bzw. Monteur-Ansicht (Monteur)
-// Lager: Abmeldung nach 2 min ohne Eingabe oder nach »gepackt« (A24)
+// Lager: Abmeldung nach 2 min ohne Eingabe (A24); nach »gepackt« bleibt man angemeldet
 // Monteur: Abmeldung nach 5 min ohne Eingabe oder bei Ablauf der PIN-Sitzung
 // =====================================================================
 
@@ -546,7 +546,8 @@ public class PacklisteSeite : ContentPage
         }
         Rueckmeldung();
         await DisplayAlertAsync(neu == "GEPACKT" ? "▣ Gepackt gemeldet" : "➜ Geliefert gemeldet", $"Anforderung Nr. {a.Nr}", "OK");
-        if (neu == "GEPACKT") LagerSitzung.Abmelden();   // nach »gepackt« zurück zur Profilauswahl (A24)
-        else await LadenAsync();
+        // Angemeldet bleiben und weiterpacken – abgemeldet wird nur über »Abmelden« oder nach 2 min Leerlauf
+        LagerSitzung.Eingabe();
+        await LadenAsync();
     }
 }
